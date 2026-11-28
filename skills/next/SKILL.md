@@ -28,8 +28,9 @@ Natural language. Resolve, in order:
 - **Project**: the CLI takes the project URL, slug, UUID or identifier
   (`P-CRM-371`) directly; pass it as given. Only a project *name* needs the Linear
   MCP (`list_projects` / `get_project`) to find one of those. With no project in
-  the args, take the team's most recently updated `In Progress` project (confirm
-  which one you picked in the output).
+  the args, run the CLI with no project: it takes the `In Progress` projects of
+  your teams that you (the Linear viewer) lead, and uses the most recently updated
+  one. Never pick a project by recency alone, or one led by someone else, yourself.
 - **Constraints**: "backend", "frontend", "small", "no AuthContext" — filter `free[]`.
 
 ## Step 0: Run the CLI
@@ -40,11 +41,15 @@ clone of the project's repos.
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/next.mjs "<project-ref>"
+# with no project in the args:
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next.mjs
 ```
 
 - **Exit 0**: stdout is one JSON document (`schemaVersion` 1). Each `warnings[]`
   message is repeated on stderr as `warning: …`; show each once, under Board
-  hygiene.
+  hygiene. `defaulted` is null when a project was given; otherwise the CLI chose
+  `project` as the newest `In Progress` project you lead, and `defaulted.others`
+  names the other ones you lead. Confirm the pick in the output (see Graph).
 - **Exit 3**: no usable Linear key. Tell the user the CLI looks for
   `LINEAR_API_KEY` or `~/.config/keiron-planner/linear.key`, and stop. Never ask
   them to paste the key.
@@ -53,6 +58,11 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/next.mjs "<project-ref>"
 - **Exit 1**: a Linear failure (an `internal error:` prefix means a
   keiron-sequencer bug). Show stderr and stop. A call the caller kills counts as
   exit 1.
+- **Exit 4** (no project given): no `In Progress` project of your teams is led by
+  you. stdout is JSON whose `projects[]` lists every `In Progress` project of your
+  teams, newest first, each with `name`, `url` and `lead` (null when it has none).
+  List them with their leads, ask which one to rank, and stop; never guess. Run
+  again with the one the user names.
 
 Never print, echo or `cat` the key, `$LINEAR_API_KEY` or the key file. The CLI only
 reads; this skill writes nothing to Linear unless the user accepts a hygiene fix.
@@ -131,7 +141,10 @@ Today is the JSON's `today`, the machine's local calendar date.
 
 - **Graph** (one line): project name, critical path (`CRM-A → CRM-B → …`, plus
   `criticalTies` if any), `summary.free` startable of `summary.open` open cards,
-  `fetched`, and `today`.
+  `fetched`, and `today`. When `defaulted` is non-null, add one line before it:
+  `No project given: using <project.name>, the In Progress project you lead that
+  was updated last`, followed by `(you also lead: <name>, …)` when
+  `defaulted.others` is non-empty.
 - **The pick**: `CRM-XXXX — title`; its base (`default`, or the PR or branch
   `stack` stacks on, with every entry of `costs`); why it is next: the rule that
   chose it, one of `deadline <date> (<card or milestone>)`,
@@ -165,7 +178,8 @@ Today is the JSON's `today`, the machine's local calendar date.
   `record-invalid` and `data-in-repo`. Offer to fix the Linear ones; don't fix
   unprompted.
 - **Decision packs**, only when `records.count` is 1 or more: run
-  `packs.mjs status` and report, one line each, the cards in `free[]` whose
+  `packs.mjs status` with the JSON's `project.slug` (the project the CLI used,
+  even when it defaulted) and report, one line each, the cards in `free[]` whose
   pack is `unanswered` or `stale`, the pick first: an unanswered pack with its
   `open` count, a stale one with its reason (`card-text`, `record` or `base`). Skip `fresh` packs and
   packs of cards not in `free[]`. The user is not starting a card here:
@@ -182,8 +196,10 @@ Today is the JSON's `today`, the machine's local calendar date.
 ## Commands
 
 ```bash
-# Step 0. Exit 0 JSON; 1 Linear or internal error; 2 usage or config; 3 no key.
+# Step 0. Exit 0 JSON; 1 Linear or internal error; 2 usage or config; 3 no key;
+# 4 (no project given) none of your teams' In Progress projects is led by you: ask.
 node ${CLAUDE_PLUGIN_ROOT}/scripts/next.mjs "<project-ref>"
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next.mjs
 
 # Decision packs (Output): report only. It reads Linear (exit 3 with no key) and writes nothing.
 node ${CLAUDE_PLUGIN_ROOT}/scripts/packs.mjs status <project-ref>

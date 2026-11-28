@@ -35,11 +35,13 @@ test('next runs only next.mjs, packs.mjs and move-data.mjs, with no DEGRADED mod
   assert.doesNotMatch(skill, /DEGRADED|graph\.mjs|gh pr list|gh search prs|gh api|for-each-ref|worktree list|ls-remote/);
 });
 
-test('Step 0 runs the CLI with a long timeout and stops on exits 1, 2 and 3', () => {
+test('Step 0 runs the CLI with a long timeout, stops on exits 1, 2 and 3, and asks on exit 4', () => {
   const step0 = section(STEP0);
   assert.ok(step0.includes('node ${CLAUDE_PLUGIN_ROOT}/scripts/next.mjs "<project-ref>"'), 'Step 0 must run next.mjs');
   assert.ok(step0.includes('timeout: 180000'));
-  for (const code of ['Exit 0', 'Exit 1', 'Exit 2', 'Exit 3']) assert.ok(step0.includes(code), code);
+  for (const code of ['Exit 0', 'Exit 1', 'Exit 2', 'Exit 3', 'Exit 4']) assert.ok(step0.includes(code), code);
+  assert.ok(step0.includes('node ${CLAUDE_PLUGIN_ROOT}/scripts/next.mjs\n'), 'Step 0 must show the no-project run');
+  assert.ok(step0.includes('defaulted'), 'Step 0 must say how a defaulted project is confirmed');
   has('LINEAR_API_KEY');
   has('~/.config/keiron-planner/linear.key');
 });

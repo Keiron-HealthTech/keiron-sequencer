@@ -327,6 +327,25 @@ export async function fetchViewer(apiKey, { fetchImpl = fetch, timeoutMs = REQUE
   return { id: viewer.id, name: viewer.name ?? null };
 }
 
+// The In Progress projects of the viewer's teams, newest first.
+const STARTED_PROJECTS = `
+query StartedProjects {
+  viewer { id name }
+  projects(first: 100, orderBy: updatedAt, filter: { status: { type: { eq: "started" } }, accessibleTeams: { some: { members: { some: { isMe: { eq: true } } } } } }) {
+    nodes { slugId name url updatedAt lead { id name } }
+  }
+}`;
+
+export async function fetchStartedProjects(apiKey, { fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  const { viewer, projects } = await linearQuery(STARTED_PROJECTS, {}, apiKey, fetchImpl, timeoutMs);
+  return {
+    viewer: { id: viewer.id, name: viewer.name ?? null },
+    projects: (projects?.nodes ?? []).map(p => ({
+      slug: p.slugId, name: p.name, url: p.url, updatedAt: p.updatedAt, lead: p.lead ? { id: p.lead.id, name: p.lead.name ?? null } : null,
+    })),
+  };
+}
+
 const OFF_MAP_ISSUE = `
 query OffMapIssue($id: String!) {
   issue(id: $id) {

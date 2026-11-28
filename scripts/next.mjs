@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { fail, isEntry, lines, redacted } from './lib/cli.mjs';
 import { analyzeProject, backwardEdges, isExecutionCard } from './lib/graph.mjs';
-import { fetchDescriptions, fetchOffMapIssue, fetchProjectMap, fetchViewer, parseProjectRef, readLinearKey } from './lib/linear-fetch.mjs';
+import { fetchDescriptions, fetchOffMapIssue, fetchProjectMap, fetchStartedProjects, fetchViewer, parseProjectRef, readLinearKey } from './lib/linear-fetch.mjs';
 import { localWork } from './lib/next/clones.mjs';
 import { classify } from './lib/next/free.mjs';
 import { pullRequests } from './lib/next/github.mjs';
@@ -15,15 +15,15 @@ import { dataDirFor, displayData, sequencerHome } from './lib/spike/home.mjs';
 
 const STARTABLE = new Set(['backlog', 'unstarted']);
 
-const USAGE = 'usage: node scripts/next.mjs <Linear project URL | slug | UUID | identifier like P-CRM-371>';
+const USAGE = 'usage: node scripts/next.mjs [Linear project URL | slug | UUID | identifier like P-CRM-371]';
 
 export async function run(argv, {
   env = process.env, fetchImpl = fetch, keyFile, now = () => new Date(), home, dataDir, repoDataDir,
   gh = ghRunner(), git = gitRunner(), listDir,
 } = {}) {
-  if (!argv[0]) return fail(2, USAGE);
-  const parsed = parseProjectRef(argv[0]);
-  if (!parsed) return fail(2, 'the argument is not a Linear project URL, slug, UUID or identifier', USAGE);
+  const given = String(argv[0] ?? '').trim() !== '';
+  const parsed = given ? parseProjectRef(argv[0]) : null;
+  if (given && !parsed) return fail(2, 'the argument is not a Linear project URL, slug, UUID or identifier', USAGE);
   const { key, reason } = readLinearKey(env, keyFile);
   if (!key) return fail(3, reason);
   let config;
@@ -33,8 +33,35 @@ export async function run(argv, {
     return redacted(fail(2, e.message), key);
   }
   const data = { dataDir: dataDir ?? dataDirFor(env), repoDataDir: repoDataDir ?? (dataDir === undefined ? REPO_DATA_DIR : null) };
-  const result = await next(parsed.ref, key, { fetchImpl, now, data, config, gh, git, listDir });
+  let ref = parsed?.ref;
+  let defaulted = null;
+  if (!parsed) {
+    let started;
+    try {
+      started = await fetchStartedProjects(key, { fetchImpl });
+    } catch (e) {
+      return redacted(fail(1, e.message), key);
+    }
+    const choice = defaultProject(started);
+    if (!choice.pick) return redacted(choice.ask, key);
+    ref = choice.pick.slug;
+    defaulted = { by: 'lead', others: choice.others };
+  }
+  const result = await next(ref, key, { fetchImpl, now, data, config, gh, git, listDir, defaulted });
   return redacted(result, key);
+}
+
+// With no project given: the newest In Progress project the viewer leads, else exit 4 listing them all to ask.
+function defaultProject({ viewer, projects }) {
+  const newest = [...projects].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const led = newest.filter(p => p.lead?.id === viewer.id);
+  const brief = ({ slug, name, url, updatedAt }) => ({ slug, name, url, updatedAt });
+  if (led.length) return { pick: led[0], others: led.slice(1).map(brief) };
+  const out = { schemaVersion: 1, viewer, projects: newest.map(p => ({ ...brief(p), lead: p.lead?.name ?? null })) };
+  const message = newest.length
+    ? `no In Progress project of your teams is led by you; pass one of the ${newest.length} on stdout`
+    : 'no In Progress project in your teams; pass a project';
+  return { pick: null, ask: { code: 4, stdout: `${JSON.stringify(out)}\n`, stderr: lines([message, USAGE]) } };
 }
 
 async function readLinear(ref, key, { fetchImpl }) {
@@ -44,7 +71,7 @@ async function readLinear(ref, key, { fetchImpl }) {
   return { raw, viewer, descriptions: new Map([...described].map(([k, v]) => [k, v.description])) };
 }
 
-async function next(ref, key, { fetchImpl, now, data, config, gh, git, listDir }) {
+async function next(ref, key, { fetchImpl, now, data, config, gh, git, listDir, defaulted }) {
   let read;
   try {
     read = await readLinear(ref, key, { fetchImpl });
@@ -68,7 +95,7 @@ async function next(ref, key, { fetchImpl, now, data, config, gh, git, listDir }
     return fail(1, e.message);
   }
   try {
-    return render({ read, analyzed, offMap, now, config, gh, git, listDir });
+    return render({ read, analyzed, offMap, now, config, gh, git, listDir, defaulted });
   } catch (e) {
     return fail(1, `internal error: ${e.message}`);
   }
@@ -119,7 +146,7 @@ function boardWarnings(a) {
   return out;
 }
 
-function render({ read, analyzed: a, offMap, now, config, gh, git, listDir }) {
+function render({ read, analyzed: a, offMap, now, config, gh, git, listDir, defaulted = null }) {
   const { raw, viewer } = read;
   const at = now();
   const cards = rankCards(a.cards, { today: localDay(at), critical: a.critical, criticalTies: a.criticalTies });
@@ -149,6 +176,7 @@ function render({ read, analyzed: a, offMap, now, config, gh, git, listDir }) {
     fetched: at.toISOString(),
     today: localDay(at),
     project: raw.project,
+    defaulted,
     viewer,
     critical: a.critical,
     criticalTies: a.criticalTies,

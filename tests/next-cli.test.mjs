@@ -26,7 +26,7 @@ const parsed = async (f, argv) => {
   assert.equal(r.code, 0, r.stderr);
   return { r, out: JSON.parse(r.stdout) };
 };
-const KEYS = ['critical', 'criticalTies', 'fetched', 'free', 'overdue', 'project', 'records', 'schemaVersion', 'summary', 'today', 'viewer', 'warnings'];
+const KEYS = ['critical', 'criticalTies', 'defaulted', 'fetched', 'free', 'overdue', 'project', 'records', 'schemaVersion', 'summary', 'today', 'viewer', 'warnings'];
 const windows = (secret, size = 8) => Array.from({ length: secret.length - size + 1 }, (_, i) => secret.slice(i, i + size));
 const assertNoKey = r => {
   const all = `${r.stdout}\n${r.stderr}`;
@@ -47,6 +47,8 @@ test('a clean run prints one JSON line with exactly the next keys and nothing on
   assert.deepEqual(Object.keys(out).sort(), KEYS);
   assert.equal(out.schemaVersion, 1);
   assert.deepEqual(out.viewer, { id: 'viewer-1', name: 'Me' });
+  assert.equal(out.defaulted, null);
+  assert.ok(!f.linear.sent.some(s => /StartedProjects/.test(s.body.query)), 'a given project asks for no default');
   assert.deepEqual(out.summary, { open: 1, free: 1 });
   assert.deepEqual(out.free.map(c => [c.key, c.base.kind, c.base.ref, c.repo]), [['ABC-1', 'default', 'origin/main', 'app-repo']]);
   assert.deepEqual(out.overdue, []);
@@ -140,9 +142,9 @@ test('no key exits 3 before any request', async t => {
   assert.equal(f.linear.sent.length, 0);
 });
 
-test('a missing or unparseable project argument exits 2 with usage', async t => {
+test('an unparseable project argument exits 2 with usage', async t => {
   const f = fixture(t);
-  for (const argv of [[], ['not a project'], ['CRM-1184']]) {
+  for (const argv of [['not a project'], ['CRM-1184']]) {
     const r = await f.run(argv);
     assert.equal(r.code, 2, JSON.stringify(argv));
     assert.match(r.stderr, /usage/i);
@@ -177,12 +179,12 @@ test('Linear data that echoes the key is redacted from the JSON, which still par
   JSON.parse(r.stdout);
 });
 
-test('importing the CLI module runs nothing, and run as a script it exits 2 with usage', () => {
+test('importing the CLI module runs nothing, and run as a script with a bad project it exits 2 with usage', () => {
   const home = join(TMP, 'user-home');
   mkdirSync(home, { recursive: true });
   const imported = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(CLI)})`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
   assert.deepEqual([imported.status, imported.stdout, imported.stderr], [0, '', '']);
-  const script = spawnSync(process.execPath, [CLI], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+  const script = spawnSync(process.execPath, [CLI, 'not a project'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
   assert.equal(script.status, 2);
   assert.match(script.stderr, /usage/i);
 });
@@ -213,4 +215,68 @@ test('a linked PR is looked up only for cards that could be free or block one', 
   });
   await parsed(f);
   assert.deepEqual(f.gh.calls.filter(c => c.argv[1] === 'view').map(c => c.argv[2]).sort(), ['72', '73']);
+});
+
+const started = (slug, { lead = null, updatedAt = '2026-11-20T00:00:00.000Z', name = `Project ${slug}` } = {}) => ({
+  slugId: slug, name, url: `https://linear.app/x/project/p-${slug}`, updatedAt, lead,
+});
+const ME = { id: 'viewer-1', name: 'Me' };
+const OTHER = { id: 'someone-else', name: 'Other Lead' };
+
+test('with no project, the In Progress project the viewer leads wins over a newer one led by someone else', async t => {
+  const f = fixture(t, { startedProjects: [
+    started('ffffffffffff', { lead: OTHER, updatedAt: '2026-11-26T00:00:00.000Z' }),
+    started(SLUG, { lead: ME, updatedAt: '2026-11-11T00:00:00.000Z' }),
+  ] });
+  for (const argv of [[], ['  ']]) {
+    const { out } = await parsed(f, argv);
+    assert.deepEqual(out.defaulted, { by: 'lead', others: [] });
+    assert.equal(out.project.slug, SLUG);
+  }
+  const reads = f.linear.sent.filter(s => /project\(id:/.test(s.body.query));
+  assert.ok(reads.length && reads.every(s => s.body.variables.ref === SLUG), JSON.stringify(reads.map(s => s.body.variables)));
+});
+
+test('with no project and several led, the newest led one is used and the others are named', async t => {
+  const f = fixture(t, { startedProjects: [
+    started('000000000001', { lead: ME, updatedAt: '2026-11-01T00:00:00.000Z', name: 'Old' }),
+    started(SLUG, { lead: ME, updatedAt: '2026-11-25T00:00:00.000Z' }),
+    started('000000000002', { lead: ME, updatedAt: '2026-11-10T00:00:00.000Z', name: 'Middle' }),
+  ] });
+  const { out } = await parsed(f, []);
+  assert.equal(out.project.slug, SLUG);
+  assert.deepEqual(out.defaulted.others.map(p => [p.slug, p.name]), [['000000000002', 'Middle'], ['000000000001', 'Old']]);
+});
+
+test('with no project and none led, exit 4 lists every In Progress project with its lead, and reads nothing else', async t => {
+  const f = fixture(t, { startedProjects: [
+    started('000000000001', { lead: OTHER, updatedAt: '2026-11-01T00:00:00.000Z' }),
+    started('000000000002', { lead: null, updatedAt: '2026-11-20T00:00:00.000Z' }),
+  ] });
+  const r = await f.run([]);
+  assert.equal(r.code, 4);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.viewer, ME);
+  assert.deepEqual(out.projects.map(p => [p.slug, p.lead]), [['000000000002', null], ['000000000001', 'Other Lead']]);
+  assert.match(r.stderr, /led by you/);
+  assert.deepEqual(f.linear.sent.map(s => s.body.query.match(/query\s+(\w+)/)?.[1]), ['StartedProjects']);
+  assert.equal(f.gh.calls.length + f.git.calls.length, 0);
+  assertNoKey(r);
+});
+
+test('with no project and no In Progress project at all, exit 4 says so', async t => {
+  const f = fixture(t);
+  const r = await f.run([]);
+  assert.equal(r.code, 4);
+  assert.deepEqual(JSON.parse(r.stdout).projects, []);
+  assert.match(r.stderr, /no In Progress project in your teams/);
+});
+
+test('with no project, a failed default read exits 1 with the key redacted', async t => {
+  const f = fixture(t);
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ data: null, errors: [{ message: `denied ${SENTINEL}` }] }) });
+  const r = await f.run([], { fetchImpl });
+  assert.equal(r.code, 1);
+  assert.equal(r.stdout, '');
+  assertNoKey(r);
 });

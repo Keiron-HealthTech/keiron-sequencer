@@ -47,6 +47,7 @@ export function fakeLinearStore({
   members = [],
   cycles = { active: null, next: null, past: [] },
   viewer = { id: 'viewer-1', name: 'Me' },
+  startedProjects = [],
 } = {}) {
   const sent = [];
   const mutations = [];
@@ -129,6 +130,7 @@ export function fakeLinearStore({
       } };
     },
     Viewer: () => ({ viewer }),
+    StartedProjects: () => ({ viewer, projects: { nodes: startedProjects } }),
     OffMapIssue: ({ id }) => {
       const i = find(id);
       if (!i) throw new Error(`Entity not found: ${id}`);

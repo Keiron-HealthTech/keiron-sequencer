@@ -54,7 +54,7 @@ export const gitAt = folders => {
 export function fakeNextFixture({
   issues = [nextIssue('ABC-1')], milestones = [M1], records = [], repos = { app: appRepo() }, projectRepos,
   folders = { '/src/app': folder({ common: '/src/app/.git' }) }, siblings = { '/src': ['app'] }, gh = () => '[]',
-  viewer = { id: 'viewer-1', name: 'Me' }, now = new Date('2026-11-16T12:00:00.000Z'), slug = SLUG,
+  viewer = { id: 'viewer-1', name: 'Me' }, now = new Date('2026-11-16T12:00:00.000Z'), slug = SLUG, startedProjects = [],
 } = {}) {
   const home = tempDir('keiron-sequencer-next-home-');
   const dataDir = tempDir('keiron-sequencer-next-data-');
@@ -65,7 +65,7 @@ export function fakeNextFixture({
   const keyFile = join(home, 'key');
   writeFileSync(keyFile, `${SENTINEL}\n`);
   const linear = fakeLinearStore({
-    issues, milestones, viewer,
+    issues, milestones, viewer, startedProjects,
     project: { id: 'project-uuid', slugId: slug, name: 'Next project', url: PROJECT_URL.replace(SLUG, slug) },
     teams: [{ id: 'team-abc', key: 'ABC' }],
   });
