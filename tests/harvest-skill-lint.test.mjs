@@ -96,3 +96,7 @@ test('a backward-milestone refusal goes to the user, and an unblocked pair that 
   says('a chain of relations already orders them');
   assert.doesNotMatch(flat, /is a preference, not a dependency/);
 });
+
+test('code names are written as they are, and the plan keeps Linear from linking them', () => {
+  for (const anchor of ['Write code names as they are', 'backticks included', 'a backslash before the dot', '`` `deal`.`id` ``']) says(anchor);
+});

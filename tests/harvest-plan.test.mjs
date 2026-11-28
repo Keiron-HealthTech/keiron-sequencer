@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { caseSource, computePlan, liveIndex, normalizeDescription, renderNotesBlock, textSource } from '../scripts/lib/harvest.mjs';
+import {
+  caseSource, computePlan, descriptionHash, liveIndex, normalizeDescription, renderNotesBlock, renderReview, textSource, unlinked,
+} from '../scripts/lib/harvest.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 
 guardNetwork();
@@ -420,4 +422,55 @@ test('a pair a published item names that no relation orders and no entry lists r
   assert.deepEqual(plan({ edges: [e('CRM-1', 'CRM-2')] }, w, { records }).refusals, []);
   assert.deepEqual(plan({ edges: [e('CRM-1', 'CRM-2', { hold: 'asking' })] }, w, { records }).refusals, []);
   assert.deepEqual(plan({ rejected: [{ from: 'CRM-1', to: 'CRM-2', reason: 'r' }] }, w, { records }).refusals.map(x => x.kind), ['unordered-reference']);
+});
+
+// Linear links a dotted word that ends in a top-level domain on every API write, backticks or not. Seen on a real card: it
+// stores deal\.id as plain deal.id, keeps `deal`.`id` as written, and leaves the last part of a path alone.
+test('a linkable word is written so Linear leaves it alone: an escaped dot in text, the dot moved out of a code span', () => {
+  assert.equal(unlinked('Usa deal.id, attr.name y CLAUDE.md.'), 'Usa deal\\.id, attr\\.name y CLAUDE\\.md.');
+  assert.equal(unlinked('Lee request.user.id y dealEvent.deal.'), 'Lee request.user\\.id y dealEvent\\.deal.');
+  assert.equal(unlinked('Lee `deal.id`, `request.user.id` y ``conversation.chat``.'), 'Lee `deal`.`id`, `request.user`.`id` y ``conversation``.``chat``.');
+  assert.equal(unlinked('Usa DEAL.ID y run.py.'), 'Usa DEAL\\.ID y run\\.py.');
+  const safe = [
+    'Toca notification.controller.ts y deal.service en `GetFlowIdFromFileUploadHandler`.',
+    'Y deal.id.ts, prisma.deal.update, tsconfig.build.json, 0.2.10 y el código. Luego.',
+    'Runbook: `tools/ops/set-flow-operational-status/README.md` y docs/CLAUDE.md.',
+    'Ya enlazado: [deal.id](<http://deal.id>), [PR](https://github.com/acme/app/pull/1), https://github.com/acme/app.',
+    '```\nconst id = deal.id;\n```',
+  ];
+  for (const text of safe) assert.equal(unlinked(text), text);
+  const mixed = 'Usa `deal.id` y deal.id; ver CLAUDE.md.';
+  assert.equal(unlinked(unlinked(mixed)), unlinked(mixed));
+  assert.equal(normalizeDescription(unlinked('Usa deal.id.')), 'Usa deal.id.');
+});
+
+const translatedAs = (card, es) => ({ schemaVersion: 1, cards: { [card]: Object.fromEntries(
+  RECORDS.find(r => r.card === card).cases.map(c => [c.id, { source: caseSource(c), es: es[c.id] ?? `Caso ${card} ${c.id}.` }])) } });
+// What Linear stores for a written text: the escaping backslash is dropped, the rest is kept.
+const stored = text => text.replace(/\\\./g, '.');
+
+test('a notes op writes a linkable word unlinked, apply finds it written, and the next plan finds the notes current', () => {
+  const w = world(['CRM-1'], [], { descriptions: { 'CRM-1': 'Texto humano: usa deal.id y `attr.name`.' } });
+  const notes = translatedAs('CRM-1', { c2: 'Guarda `deal.id` y lee CLAUDE.md.' });
+  const r = plan({ notes: ['CRM-1'] }, w, { records: RECORDS, notes });
+  assert.deepEqual(r.refusals, []);
+  const [op] = r.plan.ops;
+  assert.match(op.after.block, /^- \*\*c2\.\*\* Guarda `deal`\.`id` y lee CLAUDE\\\.md\.$/m);
+  assert.match(op.after.description, /^Texto humano: usa deal\\\.id y `attr`\.`name`\.$/m);
+  assert.equal(descriptionHash(stored(op.after.description)), op.after.descriptionHash);
+  const again = plan({ notes: ['CRM-1'] }, world(['CRM-1'], [], { descriptions: { 'CRM-1': stored(op.after.description) } }), { records: RECORDS, notes });
+  assert.deepEqual([again.plan.ops, again.plan.noop], [[], [{ id: 'notes:CRM-1', reason: 'notes already current' }]]);
+  assert.doesNotMatch(renderReview(r.plan, { approveCommand: 'apply' }), /\\\./);
+});
+
+test('an order note and a new description text are written unlinked too', () => {
+  const w = world(['CRM-1', 'CRM-2', 'CRM-3'], [], { descriptions: { 'CRM-1': 'Texto.', 'CRM-2': 'Texto.', 'CRM-3': 'Texto.' } });
+  const r = plan({
+    rejected: [{ from: 'CRM-1', to: 'CRM-3', reason: 'r', order: 'La segunda en llegar lee request.user.id.' }],
+    descriptions: { 'CRM-2': { text: 'Nuevo texto: usa `dealEvent.deal`.', evidence: 'spike' } },
+  }, w);
+  assert.deepEqual(r.refusals, []);
+  const after = Object.fromEntries(r.plan.ops.map(op => [op.card, op.after.description]));
+  for (const card of ['CRM-1', 'CRM-3']) assert.match(after[card], /lee request\.user\\\.id\./);
+  assert.match(after['CRM-2'], /^Nuevo texto: usa `dealEvent`\.`deal`\.$/m);
 });

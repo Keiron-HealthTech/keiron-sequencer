@@ -182,6 +182,15 @@ Translate an open decision's question only: the block adds how it stands. Run
 `cases` again until it lists nothing. If there are too many items, ask the
 user to narrow `notes`.
 
+Write code names as they are (`deal.id`, `CLAUDE.md`, `request.user.id`),
+in backticks or not. Linear turns a dotted word that ends in a top-level
+domain into a link on every API write, backticks included, so the plan
+writes each such word in a form Linear leaves alone: a backslash before the
+dot in text (Linear stores the plain word), and the dot moved out of a code
+span (`` `deal`.`id` ``, shown as two code pieces). It does the same to the
+text people wrote on a card it writes back, to an `order` line and to a
+`descriptions` text. The review shows each text as Linear will.
+
 ## Step 5: Plan
 
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/harvest.mjs plan <project-ref>` (the word `plan`

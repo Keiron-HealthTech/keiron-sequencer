@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { backwardMessage, buildCardMap, cycles, impliedChain, impliedEdges, isBackward } from './graph.mjs';
 import { COMBINE_FIXUP } from './record.mjs';
 import { isLive } from './records.mjs';
+import { TLDS } from './tlds.mjs';
 
 export const HARVEST_SCHEMA = 1;
 export const NOTES_SCHEMA = 1;
@@ -341,13 +342,13 @@ export function renderNotesBlock(record, notesForCard, orders = []) {
       const es = notesForCard?.[item.id]?.es;
       if (!es) throw new Error(`no Spanish text for ${item.kind === 'case' ? 'case' : 'item'} ${item.id}`);
       const tag = kind === 'openDecision' ? openTag(open[Number(item.id.slice(1)) - 1]) : '';
-      lines.push(`- **${item.id}.** ${es}${tag}`);
+      lines.push(`- **${item.id}.** ${unlinked(es)}${tag}`);
     }
     lines.push('');
   }
   if (orders.length) {
     lines.push(`**${ORDER_HEADING}**`, '');
-    for (const o of [...orders].sort((a, b) => number(a.card) - number(b.card) || compare(a.card, b.card))) lines.push(`- **${o.card}.** ${o.es}`);
+    for (const o of [...orders].sort((a, b) => number(a.card) - number(b.card) || compare(a.card, b.card))) lines.push(`- **${o.card}.** ${unlinked(o.es)}`);
     lines.push('');
   }
   return [...lines, '+++'].join('\n');
@@ -402,6 +403,38 @@ export const normalizeDescription = text => String(text ?? '')
   .trimEnd();
 
 export const descriptionHash = text => sha256(normalizeDescription(text));
+
+// Linear links, on every API write and inside backticks too, a dotted word that ends in a top-level domain (deal.id,
+// CLAUDE.md): it stores [deal.id](<http://deal.id>), a text other than the one written, and the card shows a link. So the
+// plan writes every such word in a form Linear leaves alone, with the same look: a backslash before the dot in text
+// (Linear stores the plain word), and the dot moved out of the code in a code span (`deal`.`id`), where a backslash would
+// show. A markdown link, a URL with a scheme, a path's last part (tools/ops/README.md) and a fenced block are left as is.
+const LINKED = /\[[^\]\n]*\]\([^)\n]*\)|<[a-z][a-z0-9+.-]*:[^>\s]*>|\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+const DOTTED = /(?<![\p{L}\p{N}_.\/-])[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+/gu;
+const CODE_SPAN = /(`+)(.+?)\1(?!`)/g;
+const FENCE = /^\s*(```|~~~)/;
+
+const isTld = label => TLDS.has(label.toLowerCase());
+const unlinkWords = (text, dot) => text.replace(DOTTED, word => (isTld(word.split('.').at(-1))
+  ? word.split('.').map((label, i) => (i === 0 ? label : `${isTld(label) ? dot : '.'}${label}`)).join('')
+  : word));
+const unlinkText = text => text.split(new RegExp(`(${LINKED.source})`, 'gi'))
+  .map((part, i) => (i % 2 ? part : unlinkWords(part, '\\.'))).join('');
+
+export function unlinked(text) {
+  let fenced = false;
+  return String(text ?? '').split('\n').map(line => {
+    if (FENCE.test(line)) { fenced = !fenced; return line; }
+    if (fenced) return line;
+    let out = '';
+    let at = 0;
+    for (const m of line.matchAll(CODE_SPAN)) {
+      out += unlinkText(line.slice(at, m.index)) + m[1] + unlinkWords(m[2], `${m[1]}.${m[1]}`) + m[1];
+      at = m.index + m[0].length;
+    }
+    return out + unlinkText(line.slice(at));
+  }).join('\n');
+}
 
 export function planHash(plan) {
   const { hash, generatedAt, ...hashed } = plan;
@@ -627,7 +660,7 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
       before: { match: null },
       after: {
         teamId: team.id, projectId: raw.project.id, projectMilestoneId: milestone.id, title: c.title,
-        description: `Repo: ${c.repo}\n\n${c.description}\n\n${markerOf(c.key)}`,
+        description: unlinked(`Repo: ${c.repo}\n\n${c.description}\n\n${markerOf(c.key)}`),
       },
     });
     irreversible.push(id);
@@ -769,12 +802,14 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
       noop.push({ id, reason: 'notes already current' });
       continue;
     }
+    // The whole description is written back, so a word people typed in the card is kept from becoming a link too.
+    const description = unlinked(next.description);
     ops.push({
       id, type: 'notes.replace', card, issueId: live.descriptions.get(card)?.id ?? live.byKey.get(card).id,
       ...startedOf(card),
       evidence,
       before: { descriptionHash: descriptionHash(current), block: next.before },
-      after: { descriptionHash: descriptionHash(next.description), block, description: next.description },
+      after: { descriptionHash: descriptionHash(description), block, description },
     });
   }
 
@@ -796,7 +831,7 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
     if (found.unterminated) { conflict(`descriptions: ${card} has an agent notes header with no closing +++; fix the description by hand`); continue; }
     const block = newBlocks.has(card) ? newBlocks.get(card).block : found.before;
     const kept = [...withoutNotesBlock(current).matchAll(MARKER)].map(m => m[0]).filter(m => !entry.text.includes(m));
-    const description = [entry.text.trimEnd(), ...(kept.length ? [kept.join('\n')] : []), ...(block ? [block] : [])].join('\n\n');
+    const description = unlinked([entry.text.trimEnd(), ...(kept.length ? [kept.join('\n')] : []), ...(block ? [block] : [])].join('\n\n'));
     if (normalizeDescription(description) === normalizeDescription(current)) { noop.push({ id, reason: 'description already current' }); continue; }
     if (keepsOff(card)) { notWritten.push({ id, card, started: started.get(card), ...lineChange(current, description) }); continue; }
     ops.push({
@@ -898,14 +933,16 @@ export function renderReview(plan, { refusals = [], approveCommand, project, war
   const of = type => plan.ops.filter(op => op.type === type);
   const cards = of('card.create');
   const startedTag = op => (op.started ? ` (started: ${op.started}; writeStarted)` : '');
+  // The review shows a text as Linear will: the backslash that keeps a word from becoming a link is not shown.
+  const display = text => text.replace(/\\\./g, '.');
   const notes = of('notes.replace').flatMap(op => [
     `### ${op.card}: ${op.after.block === null ? 'remove the block' : op.before.block === null ? 'add the block' : 'replace the block'}${startedTag(op)}`, '', op.evidence, '',
-    ...(op.after.block === null ? [] : ['```text', op.after.block, '```', '']),
+    ...(op.after.block === null ? [] : ['```text', display(op.after.block), '```', '']),
   ]);
-  const text = description => ['```text', withoutNotesBlock(description).trimEnd(), '```'];
+  const text = description => ['```text', display(withoutNotesBlock(description).trimEnd()), '```'];
   const descriptions = of('description.replace').flatMap(op => [
     `### ${op.card}: replace the description${startedTag(op)}`, '', op.evidence, '', 'Before:', '', ...text(op.before.description), '', 'After:', '', ...text(op.after.description), '',
-    ...(op.after.notes ? [`The notes block is written in the same op (${op.after.notes}):`, '', '```text', replaceNotesBlock(op.after.description, '').before, '```', ''] : []),
+    ...(op.after.notes ? [`The notes block is written in the same op (${op.after.notes}):`, '', '```text', display(replaceNotesBlock(op.after.description, '').before), '```', ''] : []),
   ]);
   return [
     ...header,
