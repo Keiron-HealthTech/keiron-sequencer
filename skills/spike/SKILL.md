@@ -90,10 +90,20 @@ subagent per card, no headless runs.
      config.json by hand.
    - An empty `projects.<slug>.repos: []` is an error: leave the key out to
      allow every repo.
-2. Ask the user to add `~/.keiron-sequencer` as a Claude Code additional directory
-   before the first live run (for example `/add-dir ~/.keiron-sequencer`). Without it,
-   every edit in a spike tree asks for permission. Ask; do not edit their
-   settings yourself. Stop until the session can edit `~/.keiron-sequencer`.
+2. Edit access to `~/.keiron-sequencer` before the first live run. Without it,
+   every edit in a spike tree asks for permission.
+   - **Already there** (one of the session's working directories): say
+     nothing and go on.
+   - **Request it yourself** when the host has a tool that grants a folder to
+     the session (the Claude desktop app has one): pass the absolute path of
+     `~/.keiron-sequencer` and go on once it is granted. Never send the user
+     to type a command the tool already does.
+   - **Ask** only with no such tool (the terminal CLI): ask the user to add it
+     as an additional directory (`/add-dir ~/.keiron-sequencer`).
+   - Whenever it was missing, tell the user in one line that listing it in
+     `permissions.additionalDirectories` of their user settings
+     (`~/.claude/settings.json`) grants it to every session; do not edit their
+     settings yourself. Stop until the session can edit `~/.keiron-sequencer`.
 3. Push guard on real checkouts: a worktree's guard is per-worktree config,
    which needs `extensions.worktreeConfig` set in the checkout. The CLI sets it
    only where it is absent and leaves it set afterwards. `tree`, the completion

@@ -191,11 +191,16 @@ test('spike: the Linear key is never read, and the skill holds no key path or ke
   }
 });
 
-test('spike: preflight asks for ~/.keiron-sequencer as an additional directory before the first live run and stops until it is', () => {
+test('spike: preflight gets edit access to ~/.keiron-sequencer before the first live run, requesting it itself where the host can, and stops until it has it', () => {
   spikeSays('~/.keiron-sequencer');
+  spikeSays('before the first live run');
+  spikeSays('**Already there**');
+  spikeSays('**Request it yourself** when the host has a tool that grants a folder');
+  spikeSays('Never send the user to type a command the tool already does');
+  spikeSays('only with no such tool');
   spikeSays('/add-dir ~/.keiron-sequencer');
   spikeSays('additional directory');
-  spikeSays('before the first live run');
+  spikeSays('`permissions.additionalDirectories`');
   spikeSays('Stop until the session can edit `~/.keiron-sequencer`');
   spikeSays('do not edit their settings yourself');
   spikeSays('~/.keiron-sequencer/config.json');

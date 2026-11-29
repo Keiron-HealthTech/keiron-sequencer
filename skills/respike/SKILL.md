@@ -85,9 +85,13 @@ Install: the user installs it as a plugin; do not run these yourself:
    `docs/spike-config.example.json` shows the shape. A gap shows up in Step 1
    as a block, and the config step (Step 1, Missing config) drafts what it
    can find for it.
-2. Ask the user to add `~/.keiron-sequencer` as a Claude Code additional directory (for
-   example `/add-dir ~/.keiron-sequencer`), as for /keiron-sequencer:spike; do not edit their
-   settings yourself. Stop until the session can edit `~/.keiron-sequencer`.
+2. Edit access to `~/.keiron-sequencer`, as in /keiron-sequencer:spike's preflight:
+   go on when it is already one of the session's working directories; request
+   it yourself when the host has a tool that grants a folder; ask the user to
+   add it as an additional directory (`/add-dir ~/.keiron-sequencer`) only with
+   no such tool; point to `permissions.additionalDirectories` in their user
+   settings once; do not edit their settings yourself. Stop until the session
+   can edit `~/.keiron-sequencer`.
 3. A project first spiked by hand keeps its old patches in trial folders named
    before the config existed. When Step 1 blocks with `trial-dir-unmapped`,
    say so, and show the output of its dry run: the trial rename,

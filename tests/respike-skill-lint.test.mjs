@@ -218,6 +218,7 @@ test('the safety rules are stated', () => {
     'Never commit, push or open a PR', 'Patches and run state stay in `~/.keiron-sequencer`', 'they stay personal: never committed or shared', 'data-in-repo', 'move-data.mjs',
     'Never read, print, cat or copy the Linear key', 'No production DB writes', 'No patient data in logs', 'one at a time',
     'additional directory', 'Stop until the session can edit `~/.keiron-sequencer`', '/add-dir ~/.keiron-sequencer', 'reference only',
+    'request it yourself when the host has a tool that grants a folder', '`permissions.additionalDirectories`',
   ]) says(anchor);
 });
 

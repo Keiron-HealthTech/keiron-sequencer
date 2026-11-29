@@ -67,8 +67,10 @@ the skills work without them.
   the whole file, makes the change in the draft and writes it on your yes, with
   a backup. The shape is
   [docs/spike-config.example.json](docs/spike-config.example.json).
-- **Edit access** to `~/.keiron-sequencer` in Claude Code (`/add-dir ~/.keiron-sequencer`)
-  before the first spike.
+- **Edit access** to `~/.keiron-sequencer` in Claude Code. In the desktop app the
+  skill requests it for you; in the terminal it asks you to run
+  `/add-dir ~/.keiron-sequencer`. To grant it to every session once, add it to
+  `permissions.additionalDirectories` in `~/.claude/settings.json`.
 
 ## Your data stays local
 
