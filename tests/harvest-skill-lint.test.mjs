@@ -78,11 +78,13 @@ test('curation keeps only hard dependencies, never runs an edge backward across 
   ]) says(anchor);
 });
 
-test('an edge a chain already implies is never added, and a live edge the plan makes redundant is named, not removed', () => {
+test('an edge a chain already implies is never added, and a live edge the plan makes redundant is removed without asking', () => {
   for (const anchor of [
     'Never add an edge a chain already implies', 'even with real code evidence', 'the chain already orders the cards',
-    '`redundant`', '`live-redundant`', 'propose its removal',
+    '`redundant`', 'the plan removes it on its own', 'no question to the user',
+    'would turn a code dependency into a gate',
   ]) says(anchor);
+  assert.doesNotMatch(skill, /`live-redundant`/);
   assert.doesNotMatch(skill, /`implied`/);
 });
 

@@ -78,9 +78,13 @@ A blocks B and B blocks C, then A blocks C adds nothing, because the chain
 already orders the cards. The plan refuses one as `redundant`, naming the
 chain, including a chain made only of this plan's own adds; drop the edge, or
 list it under `rejected` with the reason "redundant". When the plan's adds
-make an edge that is already live in Linear redundant, the plan warns
-`live-redundant`, naming that live edge: it was someone's call, so propose its
-removal (in `removals`) to the user instead of dropping it yourself.
+make an edge that is already live in Linear redundant, the plan removes it on
+its own, as a relation to remove with the chain as its reason: no question to
+the user, no entry in `removals`. It keeps a live `code` edge whose only
+implying chain passes through a `deploy` or `gate` edge (from `edges`, or a
+live relation whose blocked card says «Sale después de»): removing it would
+turn a code dependency into a gate. A live edge that was already redundant
+before the plan is left alone.
 
 Milestones are deliverables, in order: an edge never runs backward, from a
 card in a later milestone to one in an earlier milestone. The plan refuses
@@ -216,9 +220,8 @@ stdout is one JSON line: `{status, plan, review, hash, counts, refusals}`.
 
 ## Step 6: Present the review and STOP
 
-Show the user `plan.md`: the hash, warnings (`live-redundant` edges, untouched live
-cycles), new cards (they cannot be undone), splits, relations to add and
-remove, the agent notes blocks, the descriptions with their text before and
+Show the user `plan.md`: the hash, warnings (untouched live new cards (they cannot be undone), splits, relations to add and
+remove (redundant live edges included), the agent notes blocks, the descriptions with their text before and
 after, the cards under "Not written: card started" (each with why it counts
 as started and how many lines would change: ask the user whether to name it
 in `writeStarted`, never add it yourself), the unchanged and held counts, and

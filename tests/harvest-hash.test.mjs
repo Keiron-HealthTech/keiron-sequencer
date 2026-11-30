@@ -47,8 +47,8 @@ test('canonical JSON ignores key order, so a re-plan from reordered keys has the
 });
 
 test('the hash leaves out generatedAt and itself but covers warnings and every evidence string', () => {
-  const plan = planOf();
-  assert.ok(plan.warnings.length > 0, 'the fixture plans an add that makes a live edge redundant');
+  const plan = planOf(HARVEST, { extraWarnings: [{ kind: 'github-unread', message: 'no spike config' }] });
+  assert.ok(plan.warnings.length > 0);
   assert.equal(planHash({ ...plan, generatedAt: '2026-11-09T10:00:00.000Z', hash: 'x' }), plan.hash);
   assert.notEqual(planHash({ ...plan, warnings: [] }), plan.hash);
   const edited = { ...HARVEST, edges: [HARVEST.edges[0], { ...HARVEST.edges[1], evidence: 'gate, reworded' }] };

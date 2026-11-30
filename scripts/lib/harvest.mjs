@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { backwardMessage, buildCardMap, cycles, impliedChain, impliedEdges, isBackward } from './graph.mjs';
 import { COMBINE_FIXUP } from './record.mjs';
 import { isLive } from './records.mjs';
+import { markers } from './next/text.mjs';
 import { TLDS } from './tlds.mjs';
 
 export const HARVEST_SCHEMA = 1;
@@ -489,7 +490,7 @@ function mentionsOf(record, key) {
 
 const notExecution = node => (node.archivedAt ? 'archived' : node.state?.type === 'canceled' ? 'canceled' : 'planner or QA card');
 
-function postStateCheck(cards, live, ops, outsideUsed) {
+function postStateCheck(cards, live, ops, outsideUsed, nonCode) {
   const onMap = new Set(cards.map(c => c.key));
   const adds = ops.filter(op => op.type === 'relation.create');
   const deletes = new Set(ops.filter(op => op.type === 'relation.delete').map(op => pairId(op.from, op.to)));
@@ -510,13 +511,17 @@ function postStateCheck(cards, live, ops, outsideUsed) {
     } else warnings.push({ kind: 'cycle-untouched', cards: group });
   }
   // After the cycle check the graph is a DAG, so its transitive reduction is unique: an added edge another path already
-  // implies orders nothing new and is refused, even when the path is made only of this plan's adds. A live edge that only
-  // this plan's adds make redundant is someone's call: it is named, for the curator to propose removing, never refused.
+  // implies orders nothing new and is refused, even when the path is made only of this plan's adds. A live edge that this
+  // plan's adds make redundant is removed, unless only a path through a deploy or gate edge implies a code edge: dropping
+  // it would turn a code need into a gate. Removing implied edges keeps every order, so they all go in one plan.
   const added = new Set(adds.map(op => pairId(op.from, op.to)));
-  if (refusals.length) return { refusals, warnings };
+  if (refusals.length) return { refusals, warnings, removals: [] };
   const chainOf = (edges, e) => [e.from, ...(impliedChain(nodes, edges, e) ?? [e.from, e.to]).slice(1, -1), e.to];
   const pre = post.filter(e => !added.has(pairId(e.from, e.to)));
   const redundantBefore = new Set(impliedEdges(nodes, pre).map(e => pairId(e.from, e.to)));
+  const codePost = post.filter(e => !nonCode.has(pairId(e.from, e.to)));
+  const codeImplied = new Set(impliedEdges(nodes, codePost).map(e => pairId(e.from, e.to)));
+  const removals = [];
   for (const e of impliedEdges(nodes, post)) {
     const id = pairId(e.from, e.to);
     const chain = chainOf(post, e);
@@ -526,14 +531,17 @@ function postStateCheck(cards, live, ops, outsideUsed) {
         kind: 'redundant', from: e.from, to: e.to, via,
         message: `${e.from} blocks ${e.to} already follows from ${chain.join(' → ')}: drop the edge, or list it under rejected with the reason "redundant"`,
       });
-    } else if (!redundantBefore.has(id)) {
-      warnings.push({
-        kind: 'live-redundant', from: e.from, to: e.to, via,
-        message: `the live edge ${e.from} blocks ${e.to} now follows from ${chain.join(' → ')}: propose removing it in removals if no one needs it`,
+    } else if (!redundantBefore.has(id) && onMap.has(e.from) && onMap.has(e.to)) {
+      const isCode = !nonCode.has(id);
+      if (isCode && !codeImplied.has(id)) continue;
+      removals.push({
+        id: `rel-:${id}`, type: 'relation.delete', from: e.from, to: e.to,
+        evidence: `redundant: follows from ${(isCode ? chainOf(codePost, e) : chain).join(' → ')}`,
+        before: { exists: true, relationIds: live.blocks.get(id) }, after: { exists: false },
       });
     }
   }
-  return { refusals, warnings };
+  return { refusals, warnings, removals };
 }
 
 const sameBlock = (before, block) => (before === null ? block === null : block !== null && normalizeDescription(before) === normalizeDescription(block));
@@ -843,7 +851,11 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
     });
   }
 
-  const graph = postStateCheck(cards, live, ops, outsideUsed);
+  // A deploy or gate edge: listed so in edges, or a live relation whose blocked card says it only ships after the blocker.
+  const nonCode = new Set((harvest.edges ?? []).filter(entry => !entry.hold && entry.kind !== `code`).map(resolvedPair));
+  for (const [card, d] of live.descriptions) for (const from of markers(d.description ?? ``).after) nonCode.add(pairId(from, card));
+  const graph = postStateCheck(cards, live, ops, outsideUsed, nonCode);
+  ops.push(...graph.removals);
   refusals.push(...graph.refusals);
   const warnings = [...graph.warnings, ...backwardRefs, ...extraWarnings];
   for (const w of raw.warnings ?? []) warnings.push({ kind: w.kind, card: w.key, message: w.message });

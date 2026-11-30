@@ -70,7 +70,7 @@ test('each section names what it changes and why', () => {
   const md = renderReview(plan, { refusals: [], approveCommand: COMMAND });
   for (const line of [
     '- Project: Sample Project (c0ffee000001)',
-    '- live-redundant: the live edge CRM-1 blocks CRM-3 now follows from CRM-1 → CRM-2 → CRM-3: propose removing it in removals if no one needs it',
+    '- CRM-1 no longer blocks CRM-3: redundant: follows from CRM-1 → CRM-2 → CRM-3',
     '- cycle-untouched: CRM-5, CRM-6 already form a cycle in Linear; this plan does not touch it',
     '- relations-truncated: CRM-9: 100 relations returned; blocks may be missing',
     '- new:roles-users: "Roles y usuarios" (example-auth; milestone M2; team CRM): fixup: sample.patch',

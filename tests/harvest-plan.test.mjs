@@ -82,18 +82,47 @@ test('an add implied only by other adds of the same plan is refused; the adds th
   assert.deepEqual(plan({ edges: [e('CRM-1', 'CRM-2'), e('CRM-2', 'CRM-3')] }, world(['CRM-1', 'CRM-2', 'CRM-3'])).refusals, []);
 });
 
-test('an add that makes a live edge redundant is planned with a live-redundant warning naming the live edge', () => {
+const removedAsRedundant = (from, to, chain, relationIds) => ({
+  id: `rel-:${from}>${to}`, type: 'relation.delete', from, to, evidence: `redundant: follows from ${chain}`,
+  before: { exists: true, relationIds }, after: { exists: false },
+});
+
+test('a live edge that the plan\'s adds imply through code edges is removed, with no warning or question', () => {
   const w = world(['CRM-1', 'CRM-2', 'CRM-3'], [['CRM-1', 'CRM-3']]);
   const r = plan({ edges: [e('CRM-1', 'CRM-2'), e('CRM-2', 'CRM-3')] }, w);
   assert.deepEqual(r.refusals, []);
-  assert.deepEqual(r.plan.ops, [created('CRM-1', 'CRM-2'), created('CRM-2', 'CRM-3')]);
-  assert.equal(r.plan.warnings.length, 1);
-  const [x] = r.plan.warnings;
-  assert.deepEqual([x.kind, x.from, x.to, x.via], ['live-redundant', 'CRM-1', 'CRM-3', ['CRM-2']]);
-  assert.match(x.message, /the live edge CRM-1 blocks CRM-3/);
-  assert.match(x.message, /propose removing it/);
+  assert.deepEqual(r.plan.ops, [
+    created('CRM-1', 'CRM-2'),
+    created('CRM-2', 'CRM-3'),
+    removedAsRedundant('CRM-1', 'CRM-3', 'CRM-1 → CRM-2 → CRM-3', ['r1']),
+  ]);
+  assert.deepEqual(r.plan.warnings, []);
   const already = world(['CRM-1', 'CRM-2', 'CRM-3', 'CRM-4'], [['CRM-1', 'CRM-2'], ['CRM-2', 'CRM-3'], ['CRM-1', 'CRM-3']]);
-  assert.deepEqual(plan({ edges: [e('CRM-3', 'CRM-4')] }, already).plan.warnings, [], 'a live edge that was redundant before the plan is not this plan\'s doing');
+  assert.deepEqual(plan({ edges: [e('CRM-3', 'CRM-4')] }, already).plan.ops, [created('CRM-3', 'CRM-4')],
+    'a live edge that was redundant before the plan is not this plan\'s doing');
+});
+
+test('a live code edge implied only through a deploy or gate edge stays, since removing it would turn a code need into a gate', () => {
+  const viaPlan = plan({ edges: [e('CRM-1', 'CRM-2', { kind: 'deploy' }), e('CRM-2', 'CRM-3')] },
+    world(['CRM-1', 'CRM-2', 'CRM-3'], [['CRM-1', 'CRM-3']]));
+  assert.deepEqual(viaPlan.plan.ops.filter(op => op.type.startsWith('relation.')).map(op => op.id),
+    ['rel+:CRM-1>CRM-2', 'rel+:CRM-2>CRM-3']);
+  assert.deepEqual(viaPlan.plan.warnings, []);
+
+  const viaLiveLine = plan({ edges: [e('CRM-2', 'CRM-3')] },
+    world(['CRM-1', 'CRM-2', 'CRM-3'], [['CRM-1', 'CRM-2'], ['CRM-1', 'CRM-3']], {
+      descriptions: { 'CRM-2': 'Sale después de CRM-1: no necesita su código.' },
+    }));
+  assert.deepEqual(viaLiveLine.plan.ops.map(op => op.id), ['rel+:CRM-2>CRM-3']);
+});
+
+test('a live deploy edge the adds imply through any chain is removed, since the chain already orders the two cards', () => {
+  const r = plan({ edges: [e('CRM-1', 'CRM-2', { kind: 'gate' }), e('CRM-2', 'CRM-3')] },
+    world(['CRM-1', 'CRM-2', 'CRM-3'], [['CRM-1', 'CRM-3']], {
+      descriptions: { 'CRM-3': 'Sale después de CRM-1: no necesita su código.' },
+    }));
+  assert.deepEqual(r.plan.ops.find(op => op.type === 'relation.delete'),
+    removedAsRedundant('CRM-1', 'CRM-3', 'CRM-1 → CRM-2 → CRM-3', ['r1']));
 });
 
 const CARD = {
