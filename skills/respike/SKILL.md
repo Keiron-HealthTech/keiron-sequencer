@@ -86,12 +86,13 @@ Install: the user installs it as a plugin; do not run these yourself:
    as a block, and the config step (Step 1, Missing config) drafts what it
    can find for it.
 2. Edit access to `~/.keiron-sequencer`, as in /keiron-sequencer:spike's preflight:
-   go on when it is already one of the session's working directories; request
-   it yourself when the host has a tool that grants a folder; ask the user to
-   add it as an additional directory (`/add-dir ~/.keiron-sequencer`) only with
-   no such tool; point to `permissions.additionalDirectories` in their user
-   settings once; do not edit their settings yourself. Stop until the session
-   can edit `~/.keiron-sequencer`.
+   go on when it is already one of the session's working directories;
+   otherwise offer once to add it to `permissions.additionalDirectories` in
+   their user settings and write it only on their yes, keeping every other
+   entry; when they decline or it has not shown up, request it yourself when
+   the host has a tool that grants a folder, and ask the user to add it as an
+   additional directory (`/add-dir ~/.keiron-sequencer`) only with no such
+   tool. Stop until the session can edit `~/.keiron-sequencer`.
 3. A project first spiked by hand keeps its old patches in trial folders named
    before the config existed. When Step 1 blocks with `trial-dir-unmapped`,
    say so, and show the output of its dry run: the trial rename,

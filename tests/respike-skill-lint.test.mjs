@@ -219,6 +219,7 @@ test('the safety rules are stated', () => {
     'Never read, print, cat or copy the Linear key', 'No production DB writes', 'No patient data in logs', 'one at a time',
     'additional directory', 'Stop until the session can edit `~/.keiron-sequencer`', '/add-dir ~/.keiron-sequencer', 'reference only',
     'request it yourself when the host has a tool that grants a folder', '`permissions.additionalDirectories`',
+    'write it only on their yes',
   ]) says(anchor);
 });
 
