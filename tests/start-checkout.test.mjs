@@ -56,7 +56,7 @@ test('the status read takes no optional locks', () => {
 test('branch, detached HEAD and the dirty count, untracked files included', () => {
   const clean = checkout({}).result;
   assert.deepEqual([clean.branch, clean.detached, clean.dirty, clean.head], ['main', false, 0, HEAD_SHA]);
-  const dirty = checkout({ branch: null, status: ' M src/a.js\n?? notes.txt\n' }).result;
+  const dirty = checkout({ current: null, status: ' M src/a.js\n?? notes.txt\n' }).result;
   assert.deepEqual([dirty.branch, dirty.detached, dirty.dirty], [null, true, 2]);
 });
 

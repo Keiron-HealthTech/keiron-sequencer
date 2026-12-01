@@ -235,6 +235,50 @@ test('an open PR of the card is a resume naming it; a branch in another worktree
   assert.deepEqual([byWorktree.action, byWorktree.resume.branches], ['resume', [{ name: 'abc-1-wt', where: 'worktree', path: '/src/wt' }]]);
 });
 
+const AUTO = 'claude/abc-1-033df9';
+const onAuto = (over = {}) => ({ current: AUTO, refs: ['refs/heads/main', `refs/heads/${AUTO}`, 'refs/remotes/origin/main'], worktrees: [{ path: FAKE_CHECKOUT, branch: AUTO }], ...over });
+const renameReasons = out => out.reasons.filter(r => r.code.startsWith('rename-')).map(r => [r.code, r.blocking]);
+
+test('an unpushed branch of the card with another name and no PR is resumed under the Linear branch name', async t => {
+  const out = await plan(fixture(t, { git: onAuto() }));
+  assert.equal(out.action, 'resume');
+  assert.deepEqual(out.resume.renames, [{ from: AUTO, to: GIT_BRANCH_NAME }]);
+  assert.deepEqual(renameReasons(out), [['rename-branch', false]]);
+});
+
+test('a pushed branch, one with a PR, or one whose new name is taken keeps its name, and the plan says why', async t => {
+  const prOnAuto = mine(6, { state: 'CLOSED', headRefName: AUTO });
+  const cases = [
+    ['pushed', { git: onAuto({ heads: ['main', AUTO] }) }],
+    ['a PR', { git: onAuto(), gh: { search: { [CARD]: [prOnAuto] } } }],
+    ['already exists', { git: onAuto({ refs: ['refs/heads/main', `refs/heads/${AUTO}`, `refs/heads/${GIT_BRANCH_NAME}`] }) }],
+    ['already exists', { git: onAuto({ heads: ['main', GIT_BRANCH_NAME] }) }],
+  ];
+  for (const [why, opts] of cases) {
+    const out = await plan(fixture(t, opts));
+    assert.equal(out.action, 'resume', why);
+    assert.deepEqual(out.resume.renames, [], why);
+    const skipped = out.reasons.find(r => r.code === 'rename-skipped' && r.message.startsWith(AUTO));
+    assert.ok(skipped && !skipped.blocking && skipped.message.includes(why), `${why}: ${JSON.stringify(out.reasons)}`);
+  }
+});
+
+test('no rename when GitHub could not be read, on a strip-card-id repo, or for a branch in another worktree', async t => {
+  const failing = fakeStartFixture({ issues: [card], git: onAuto(), gh: () => ({ status: 1, stderr: 'HTTP 401' }) });
+  t.after(failing.dispose);
+  const unread = await plan(failing);
+  assert.deepEqual(unread.resume.renames, []);
+  assert.match(unread.reasons.find(r => r.code === 'rename-skipped').message, /GitHub/);
+  const strip = fakeStartFixture({ issues: [card], repos: { app: appRepo(FAKE_CHECKOUT, { branchNaming: 'strip-card-id' }) }, git: onAuto() });
+  t.after(strip.dispose);
+  const stripped = await plan(strip);
+  assert.deepEqual([stripped.action, stripped.resume.renames, renameReasons(stripped)], ['resume', [], []]);
+  const wt = await plan(fixture(t, {
+    git: { refs: ['refs/heads/main', `refs/heads/${AUTO}`], worktrees: [{ path: FAKE_CHECKOUT, branch: 'main' }, { path: '/src/wt', branch: AUTO }] },
+  }));
+  assert.deepEqual([wt.resume.renames, renameReasons(wt)], [[], []]);
+});
+
 test('only a merged PR of the card asks before anything is created, ahead of a base that would wait', async t => {
   const f = fixture(t, { blockers: [blocker('ABC-2')], gh: { search: { [CARD]: [mine(9, { state: 'MERGED', mergedAt: '2026-11-01T00:00:00Z' })] } } });
   const out = await plan(f);
@@ -391,7 +435,7 @@ const PLAN_KEYS = {
   base: ['branch', 'costs', 'kind', 'note', 'pr', 'pushReviews', 'ref'],
   fetch: ['lastFetch', 'refs', 'remote'],
   branch: ['editable', 'name', 'rule', 'source'],
-  resume: ['branches', 'elsewhere', 'found', 'prs', 'remote'],
+  resume: ['branches', 'elsewhere', 'found', 'prs', 'remote', 'renames'],
   verdict: ['label', 'tier', 'value'],
   route: ['changeName', 'reasons', 'route', 'said'],
   brief: ['gates', 'otherRepos', 'pack', 'patches', 'patchesNote', 'record', 'recordNote'],
@@ -443,7 +487,7 @@ test('a card with no record, and a stop at the card, are still complete plans', 
   assertKeys(stopped, 'card stop');
   assert.deepEqual([stopped.action, stopped.reasons[0].code, stopped.base.kind], ['stop', 'repo-unconfigured', null]);
   assert.deepEqual(stopped.fetch, { remote: null, refs: [], lastFetch: 'unknown' });
-  assert.deepEqual(stopped.resume, { found: false, branches: [], prs: [], elsewhere: [], remote: null });
+  assert.deepEqual(stopped.resume, { found: false, branches: [], prs: [], elsewhere: [], remote: null, renames: [] });
 });
 
 test('the full plan is read-only: home and data dir byte-identical, no mutation, only read-only git, never a fetch or the remote HEAD', async t => {

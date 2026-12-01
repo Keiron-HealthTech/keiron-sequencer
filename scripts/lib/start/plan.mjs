@@ -12,7 +12,7 @@ import { runChain } from '../spike/run-base.mjs';
 import { markers } from '../next/text.mjs';
 import { chainTop, classifyBlocker, decideBase, gateText } from './base.mjs';
 import { buildBrief, decisionGates, recordNote, resolvePatches } from './brief.mjs';
-import { cardRepos, carriesKey, currentCheckout, findResume, givenBranch, mapRepo, prsFor, refContains, remoteHeads, repoMatch, uniquePrs } from './checkout.mjs';
+import { cardRepos, carriesKey, currentCheckout, findResume, givenBranch, mapRepo, prsFor, refContains, remoteHeads, renamesFor, repoMatch, uniquePrs } from './checkout.mjs';
 import { branchNameFor, startSettings } from './config.mjs';
 import { routeFor, verdictFor } from './route.mjs';
 import { notComputed as staleNotComputed, staleness, stalenessFiles } from './staleness.mjs';
@@ -26,6 +26,7 @@ export function approveHash(plan) {
     branch: { name: plan.branch.name, rule: plan.branch.rule },
     checkout: { path: plan.checkout.path, head: plan.checkout.head, branch: plan.checkout.branch, dirty: plan.checkout.dirty },
     resume: plan.resume.branches.map(b => b.name),
+    renames: plan.resume.renames.map(r => [r.from, r.to]),
   };
   return createHash('sha256').update(canonicalJson(hashed)).digest('hex').slice(0, 12);
 }
@@ -35,7 +36,7 @@ const NO_FLAGS = { blockers: [], blockerPrs: [], blockerBranches: [], skip: [] }
 const reason = (code, message, blocking = true) => ({ code, message, blocking });
 
 const notComputed = note => ({ kind: null, ref: null, branch: null, pr: null, pushReviews: [], costs: [], note });
-const NO_RESUME = { found: false, branches: [], prs: [], elsewhere: [], remote: null };
+const NO_RESUME = { found: false, branches: [], prs: [], elsewhere: [], remote: null, renames: [] };
 
 const CLOSED = new Set(['completed', 'canceled']);
 
@@ -266,6 +267,10 @@ export async function buildPlan(cardKey, { key, fetchImpl, git, gh, home, dataDi
       github: settings.github, cardKey, branchName: branch.name, attachments: issue.attachments, checkout, heads, known: knownRepos(config),
     });
     for (const code of resume.ask) reasons.push(reason(code, OWN_PR[code]));
+    const { renames, skipped } = renamesFor(resume, { branch, checkout, heads });
+    resume = { ...resume, renames };
+    for (const r of renames) reasons.push(reason('rename-branch', `${r.from} is renamed to ${r.to} when resumed: it is not pushed and has no PR`, false));
+    for (const r of skipped) reasons.push(reason('rename-skipped', `${r.from} keeps its name, not ${r.to}: ${r.why}`, false));
     const contains = refContains(git, { cwd, remote: settings.remote, tracking: checkout.tracking, heads, local });
     base = decideBase(blockers, { ...settings, chainOf: prs => chainTop(prs, contains) });
     stale = record ? planStaleness(git, { cwd, settings, config, checkout, base, record, patches, home, slug, onMap, blockers, cardKey, otherRepos })

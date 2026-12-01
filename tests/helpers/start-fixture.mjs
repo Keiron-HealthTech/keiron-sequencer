@@ -93,13 +93,13 @@ export const HEAD_SHA = 'a'.repeat(40);
 // What a clean checkout of acme/app on main answers; `over` replaces whole subcommand answers.
 // A ref given without '<sha> ' points at HEAD_SHA.
 export function checkoutTable({
-  path = FAKE_CHECKOUT, commonDir = '.git', head = HEAD_SHA, branch = 'main', status = '',
+  path = FAKE_CHECKOUT, commonDir = '.git', head = HEAD_SHA, current = 'main', status = '',
   remotes = 'origin\tgit@github.com:acme/app.git (fetch)\n',
   refs = ['refs/heads/main', 'refs/remotes/origin/main'], worktrees = [{ path: FAKE_CHECKOUT, branch: 'main' }],
   heads = ['main'], revList = '0\n', log = '', ...over
 } = {}) {
   return {
-    'rev-parse': argv => (argv.includes('--abbrev-ref') ? `${branch ?? 'HEAD'}\n` : `${path}\n${commonDir}\n${head}\n`),
+    'rev-parse': argv => (argv.includes('--abbrev-ref') ? `${current ?? 'HEAD'}\n` : `${path}\n${commonDir}\n${head}\n`),
     remote: remotes,
     status,
     'for-each-ref': refs.map(r => (r.includes(' ') ? `${r}\n` : `${HEAD_SHA} ${r}\n`)).join(''),

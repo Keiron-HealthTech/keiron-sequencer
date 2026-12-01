@@ -150,7 +150,7 @@ test('the move carries no unverified-API warning', () => {
 test('the show step renders every plan reason, the non-blocking ones included', () => {
   const codes = [
     'not-execution-card', 'card-closed', 'repo-unconfigured', 'wrong-repo', 'no-branch-name', 'unstarted-blocker', 'unverified-blocker',
-    'wait-blocker', 'push-reviews', 'pr-merged', 'pr-closed', 'gh-unavailable', 'dirty-checkout', 'no-project',
+    'wait-blocker', 'push-reviews', 'pr-merged', 'pr-closed', 'gh-unavailable', 'dirty-checkout', 'no-project', 'rename-branch', 'rename-skipped',
   ];
   const plan = read('scripts/lib/start/plan.mjs');
   const emitted = [...plan.matchAll(/reason\('([a-z-]+)'/g)].map(m => m[1]);
@@ -241,7 +241,8 @@ test('the skill never shows a key or tells anyone to read one', () => {
 test('a plan that waits, stops or resumes creates no new branch, and the typecheck baseline is recorded, never fixed', () => {
   says('`wait` or `stop`: create nothing.');
   says('`resume`: the card is already started. With one candidate in `resume.branches`, one candidate is resumed without asking');
-  says('A started branch is never renamed');
+  says('A pushed branch is never renamed: renaming a pushed branch closes its PR on GitHub.');
+  says('When the card is started on a branch the Claude app named for its worktree, `resume.renames` lists it');
   says('Errors are not a failure: do not fix them and do not block on them.');
 });
 

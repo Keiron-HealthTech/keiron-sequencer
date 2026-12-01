@@ -247,3 +247,24 @@ export function findResume(gh, { github, cardKey, branchName, attachments, check
     remote: unavailable ? 'unavailable' : 'ok', ask, unavailable,
   };
 }
+
+// Renaming a pushed branch closes its PR on GitHub, so only a branch nobody else can see takes the Linear name.
+// A strip-card-id repo keeps any name: there a custom name is the user's choice.
+export function renamesFor(resume, { branch, checkout, heads }) {
+  if (branch.source !== 'linear' || !branch.name) return { renames: [], skipped: [] };
+  const pushed = name => Object.hasOwn(heads, name) || checkout.branches.remote.includes(name);
+  const taken = checkout.branches.local.includes(branch.name) || pushed(branch.name);
+  const renames = [];
+  const skipped = [];
+  for (const b of resume.branches) {
+    if (b.name === branch.name || b.where === 'worktree') continue;
+    const why = b.where === 'remote' || pushed(b.name) ? 'it is pushed'
+      : resume.prs.some(p => p.headRefName === b.name) ? 'it has a PR'
+      : taken ? `${branch.name} already exists`
+      : resume.unavailable ? 'GitHub could not be read for its PRs'
+      : null;
+    if (why) skipped.push({ from: b.name, to: branch.name, why });
+    else renames.push({ from: b.name, to: branch.name });
+  }
+  return { renames, skipped };
+}

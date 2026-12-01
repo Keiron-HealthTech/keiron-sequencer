@@ -15,22 +15,28 @@ const started = { name: 'In Progress', type: 'started' };
 
 // A checkout whose HEAD, local branches and worktree follow the `checkout` calls it receives.
 function liveCheckout({ local = ['main'], remote = ['main'], current = 'main', status = () => '', elsewhere = [] } = {}) {
-  const state = { local: [...local], current };
+  const state = { local: [...local], remote: [...remote], current };
   const ref = r => `${HEAD_SHA} ${r}\n`;
   return {
     state,
     table: {
       'rev-parse': argv => (argv.includes('--abbrev-ref') ? `${state.current}\n` : `${FAKE_CHECKOUT}\n.git\n${HEAD_SHA}\n`),
-      'for-each-ref': () => [...state.local.map(b => `refs/heads/${b}`), ...remote.map(b => `refs/remotes/origin/${b}`)].map(ref).join(''),
+      'for-each-ref': () => [...state.local.map(b => `refs/heads/${b}`), ...state.remote.map(b => `refs/remotes/origin/${b}`)].map(ref).join(''),
       'worktree list': () => [[FAKE_CHECKOUT, state.current], ...elsewhere]
         .map(([path, b]) => `worktree ${path}\nHEAD ${HEAD_SHA}\nbranch refs/heads/${b}\n\n`).join(''),
-      'ls-remote': remote.map(b => `${HEAD_SHA}\trefs/heads/${b}\n`).join(''),
+      'ls-remote': () => state.remote.map(b => `${HEAD_SHA}\trefs/heads/${b}\n`).join(''),
       status,
       'check-ref-format': argv => (/\.\.|\s|^-/.test(argv[2]) ? { status: 1, stderr: 'fatal: not a valid branch name' } : `${argv[2]}\n`),
       checkout: argv => {
         const name = argv[1] === '-b' ? argv[2] : argv[1];
         if (!state.local.includes(name)) state.local.push(name);
         state.current = name;
+        return '';
+      },
+      branch: argv => {
+        const [from, to] = argv.slice(2);
+        state.local = state.local.map(b => (b === from ? to : b));
+        if (state.current === from) state.current = to;
         return '';
       },
     },
@@ -49,10 +55,11 @@ const plan = async f => {
 };
 const branch = async (f, flags = [], hash) => f.run(['branch', CARD, '--approve', hash ?? (await plan(f)).approve, ...flags]);
 const checkouts = f => f.git.calls.filter(c => c.sub === 'checkout').map(c => c.argv);
+const writes = f => f.git.calls.filter(c => ['checkout', 'branch'].includes(c.sub)).map(c => c.argv);
 const refused = async (f, flags, hash) => {
   const r = await branch(f, flags, hash);
   assert.equal(r.code, 5, `${flags.join(' ')}: ${r.code} ${r.stderr}${r.stdout}`);
-  assert.deepEqual(checkouts(f), [], flags.join(' '));
+  assert.deepEqual(writes(f), [], flags.join(' '));
   return r;
 };
 
@@ -238,13 +245,13 @@ const resumePlan = async (f, branches) => {
 };
 
 test('--resume of a local branch of the card checks it out, and nextApprove is the plan on it', async t => {
-  const f = fixture(t, { live: liveCheckout({ local: ['main', 'abc-1-first-try'] }) });
-  const shown = await resumePlan(f, [['abc-1-first-try', 'local']]);
-  const r = await branch(f, ['--resume', 'abc-1-first-try'], shown.approve);
+  const f = fixture(t, { live: liveCheckout({ local: ['main', GIT_BRANCH_NAME] }) });
+  const shown = await resumePlan(f, [[GIT_BRANCH_NAME, 'local']]);
+  const r = await branch(f, ['--resume', GIT_BRANCH_NAME], shown.approve);
   assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual(f.git.calls.filter(c => c.sub === 'checkout').map(c => [c.argv, c.cwd]), [[['checkout', 'abc-1-first-try'], FAKE_CHECKOUT]]);
+  assert.deepEqual(f.git.calls.filter(c => ['checkout', 'branch'].includes(c.sub)).map(c => [c.argv, c.cwd]), [[['checkout', GIT_BRANCH_NAME], FAKE_CHECKOUT]]);
   const out = JSON.parse(r.stdout);
-  assert.deepEqual([out.action, out.branch], ['resumed', 'abc-1-first-try']);
+  assert.deepEqual([out.action, out.branch], ['resumed', GIT_BRANCH_NAME]);
   assert.equal(out.nextApprove, (await plan(f)).approve);
 });
 
@@ -286,14 +293,69 @@ test('--resume on a create plan is refused', async t => {
   await refused(f, ['--resume', GIT_BRANCH_NAME]);
 });
 
-test('--resume never renames: it takes no --name or --accept', async t => {
+test('--resume takes no --name or --accept', async t => {
   const f = fixture(t, { live: liveCheckout({ local: ['main', 'abc-1-first-try'] }) });
   const hash = (await resumePlan(f, [['abc-1-first-try', 'local']])).approve;
   for (const extra of [['--name', 'feat/x'], ['--accept', 'pr-merged']]) {
     const r = await branch(f, ['--resume', 'abc-1-first-try', ...extra], hash);
     assert.equal(r.code, 2, extra.join(' '));
   }
-  assert.deepEqual(checkouts(f), []);
+  assert.deepEqual(writes(f), []);
+});
+
+const AUTO = 'claude/abc-1-033df9';
+
+test('--resume of the unpushed auto-named branch HEAD is on renames it to the Linear name, with no checkout', async t => {
+  const f = fixture(t, { live: liveCheckout({ local: ['main', AUTO], current: AUTO }) });
+  const shown = await resumePlan(f, [[AUTO, 'local']]);
+  assert.deepEqual(shown.resume.renames, [{ from: AUTO, to: GIT_BRANCH_NAME }]);
+  const r = await branch(f, ['--resume', AUTO], shown.approve);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(f.git.calls.filter(c => ['checkout', 'branch'].includes(c.sub)).map(c => [c.argv, c.cwd]), [[['branch', '-m', AUTO, GIT_BRANCH_NAME], FAKE_CHECKOUT]]);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual([out.action, out.branch, out.from], ['renamed', GIT_BRANCH_NAME, AUTO]);
+  const after = await plan(f);
+  assert.deepEqual([after.action, after.checkout.branch, after.resume.renames], ['resume', GIT_BRANCH_NAME, []]);
+  assert.equal(out.nextApprove, after.approve);
+  assert.equal(readStarted(f.home, FAKE_CHECKOUT).branches[GIT_BRANCH_NAME].action, 'renamed');
+});
+
+test('--resume of an unpushed auto-named branch HEAD is not on checks it out, then renames it; a refused checkout renames nothing', async t => {
+  const f = fixture(t, { live: liveCheckout({ local: ['main', AUTO] }) });
+  const r = await branch(f, ['--resume', AUTO]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(writes(f), [['checkout', AUTO], ['branch', '-m', AUTO, GIT_BRANCH_NAME]]);
+  const blocked = fixture(t, { live: liveCheckout({ local: ['main', AUTO] }), git: { checkout: { status: 1, stderr: 'error: your local changes would be overwritten' } } });
+  const no = await branch(blocked, ['--resume', AUTO]);
+  assert.equal(no.code, 1);
+  assert.deepEqual(blocked.git.calls.filter(c => c.sub === 'branch'), []);
+});
+
+test('--resume of a pushed auto-named branch, or of one with a PR, only checks it out under its own name', async t => {
+  const pr = { ...ownPr('CLOSED', 6), headRefName: AUTO };
+  for (const [why, opts] of [
+    ['pushed', { live: liveCheckout({ local: ['main', AUTO], remote: ['main', AUTO] }) }],
+    ['PR', { live: liveCheckout({ local: ['main', AUTO] }), gh: searchGh({ [CARD]: [pr] }) }],
+  ]) {
+    const f = fixture(t, opts);
+    const shown = await resumePlan(f, [[AUTO, 'local']]);
+    assert.deepEqual(shown.resume.renames, [], why);
+    assert.ok(shown.reasons.some(x => x.code === 'rename-skipped'), why);
+    const r = await branch(f, ['--resume', AUTO], shown.approve);
+    assert.equal(r.code, 0, `${why}: ${r.stderr}`);
+    assert.deepEqual(writes(f), [['checkout', AUTO]], why);
+    assert.deepEqual([JSON.parse(r.stdout).action, JSON.parse(r.stdout).branch], ['resumed', AUTO], why);
+  }
+});
+
+test('a rename is part of the approved plan: pushed after the plan was shown, the branch is refused and nothing is renamed', async t => {
+  const live = liveCheckout({ local: ['main', AUTO], current: AUTO });
+  const f = fixture(t, { live });
+  const shown = await resumePlan(f, [[AUTO, 'local']]);
+  live.state.remote.push(AUTO);
+  const r = await refused(f, ['--resume', AUTO], shown.approve);
+  assert.match(r.stderr, /changed since it was approved/);
+  assert.equal(live.state.current, AUTO);
 });
 
 // The status line hook names this file the same way; the vector pins the two copies of the name together.

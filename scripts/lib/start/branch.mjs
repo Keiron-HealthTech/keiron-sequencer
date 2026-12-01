@@ -25,7 +25,7 @@ function chosenName(git, plan, name, { cwd }) {
 
 export function createBranch(git, plan, { cwd, name, accept = [] }) {
   if (plan.action === 'resume') {
-    return { refused: `the plan resumes ${plan.resume.branches.map(b => b.name).join(', ')}: run branch --resume ${plan.resume.branches[0].name}; a started branch is never renamed` };
+    return { refused: `the plan resumes ${plan.resume.branches.map(b => b.name).join(', ')}: run branch --resume ${plan.resume.branches[0].name}; a started card gets no second branch` };
   }
   const blocking = plan.reasons.filter(r => r.blocking).map(r => r.code);
   const bad = accept.filter(code => !ACCEPTABLE.has(code) || !blocking.includes(code));
@@ -45,6 +45,12 @@ export function resumeBranch(git, plan, name, { cwd }) {
   const found = plan.resume.branches.find(b => b.name === name);
   if (!found) return { refused: `${name} is not a branch of ${plan.card.key}; the plan resumes ${plan.resume.branches.map(b => b.name).join(', ')}` };
   if (found.where === 'worktree') return { refused: `${name} is checked out in ${found.path}: work there, this checkout is not switched` };
+  const rename = plan.resume.renames.find(r => r.from === name);
+  if (rename) {
+    if (plan.checkout.branch !== name) git(['checkout', name], { cwd });
+    git(['branch', '-m', name, rename.to], { cwd });
+    return { action: 'renamed', branch: rename.to, from: name };
+  }
   if (plan.checkout.branch === name) return { action: 'already-on', branch: name };
   const args = found.where === 'local' ? ['checkout', name] : ['checkout', '-b', name, '--track', `${plan.checkout.remote}/${name}`];
   git(args, { cwd });

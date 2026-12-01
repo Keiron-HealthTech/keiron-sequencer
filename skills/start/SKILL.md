@@ -110,6 +110,13 @@ Show, in this order:
     and none has a PR (the blocker `warning` lists them).
   - `pr-merged`, `pr-closed`: a PR of this card already exists, merged or
     closed.
+  - `rename-branch` (`blocking: false`): a branch of the card named other
+    than `branch.name` (one the Claude app named for a worktree, say), not
+    pushed and with no PR. `branch --resume` renames it to `branch.name`
+    (`resume.renames`).
+  - `rename-skipped` (`blocking: false`): such a branch keeps its name,
+    because it is pushed, it has a PR, `branch.name` already exists, or
+    GitHub could not be read. The message says which.
   - `gh-unavailable` (`blocking: false`): some GitHub reads failed. The plan
     still completes, but a blocker it could not read stays unverified and the
     base becomes an ask, never the default branch.
@@ -142,8 +149,9 @@ Show, in this order:
 - The branch: `branch.name`, `branch.source` (`linear` or `derived`) and
   `branch.rule`.
 - The resume: `resume.branches` with where each one is (`local`, `remote`,
-  `worktree` with its path), the PRs, `resume.elsewhere`, and
-  `resume.remote` when GitHub could not be read.
+  `worktree` with its path), `resume.renames` (each `from` and `to`), the
+  PRs, `resume.elsewhere`, and `resume.remote` when GitHub could not be
+  read.
 - The `siblings`: the cards this one unblocks and the milestone's open and
   done counts.
 - The `verdict` and the `route`, said out loud with `route.reasons`, the
@@ -224,9 +232,14 @@ Show, in this order:
   `stack`.
 - `resume`: the card is already started. With one candidate in
   `resume.branches`, one candidate is resumed without asking
-  (`--resume <branch>`); with more than one candidate branch, ask which. A
-  started branch is never renamed (renaming a pushed branch closes its PR). A
-  branch `where: 'worktree'` means "work there": nothing runs here.
+  (`--resume <branch>`); with more than one candidate branch, ask which.
+  When the card is started on a branch the Claude app named for its
+  worktree, `resume.renames` lists it and `--resume <branch>` renames it to
+  `branch.name`, on a `verbatim` repo only. A pushed branch is never
+  renamed: renaming a pushed branch closes its PR on GitHub. So on a later
+  start, once the branch is pushed or has a PR, it keeps its name and
+  `rename-skipped` says why. A branch `where: 'worktree'` means "work
+  there": nothing runs here.
 - `create`: go to Step 6.
 - If the card text names a dependency the Linear map lacks (a `textBlockers`
   entry of /keiron-sequencer:next, or a phrase such as "Depende de ABC-12"),
@@ -237,7 +250,7 @@ Show, in this order:
 When the plan is ready with no asks, go on: run Steps 7 and 8 with the plan's
 own `approve` hash and the `nextApprove` chain, without asking. Creating
 `<branch.name>` from `<base.ref>` in this current checkout (or resuming its
-one candidate) is not a question.
+one candidate, renamed when `resume.renames` lists it) is not a question.
 
 Stop and ask only when there is a real choice or a risk:
 
@@ -300,10 +313,12 @@ git fetch --quiet origin                            fetch
 git checkout -b <branch> origin/<base>              branch, a new branch
 git checkout <branch>                               branch --resume, a local branch
 git checkout -b <branch> --track origin/<branch>    branch --resume, a remote-only branch
+git checkout <old>                                  branch --resume, a branch in resume.renames HEAD is not on
+git branch -m <old> <branch>                        then, for any branch in resume.renames
 ```
 
-`branch` prints `action` (`created`, `resumed` or `already-on`), the branch,
-the head and `nextApprove`.
+`branch` prints `action` (`created`, `resumed`, `renamed` with `from`, or
+`already-on`), the branch, the head and `nextApprove`.
 
 ## Step 8: Typecheck baseline
 

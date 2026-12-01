@@ -42,6 +42,7 @@ test('the hash moves with the dirty count, the head, the checkout branch, the ba
     { ...p, branch: { ...p.branch, name: 'user/other' } },
     { ...p, branch: { ...p.branch, rule: 'strip-card-id' } },
     { ...p, resume: { ...p.resume, branches: [{ name: 'abc-1-x', where: 'local', path: null }] } },
+    { ...p, resume: { ...p.resume, renames: [{ from: 'abc-1-x', to: GIT_BRANCH_NAME }] } },
   ];
   for (const [i, q] of changed.entries()) assert.notEqual(approveHash(q), base, `change ${i}`);
 });
