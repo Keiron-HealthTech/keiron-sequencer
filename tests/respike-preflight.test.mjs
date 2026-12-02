@@ -45,7 +45,7 @@ function withPrs({ extra = [], cycle = false } = {}) {
 }
 
 const pick = [PROJECT_URL, '--cards', B];
-const KEYS = ['schemaVersion', 'approve', 'action', 'project', 'previous', 'fetched', 'selection', 'built', 'ancestors', 'bases', 'order', 'tracks', 'asks', 'prChecks', 'handoffs', 'drops', 'moved', 'stops', 'missingConfig', 'warnings'];
+const KEYS = ['schemaVersion', 'approve', 'action', 'project', 'previous', 'fetched', 'selection', 'built', 'ancestors', 'gates', 'bases', 'order', 'tracks', 'asks', 'prChecks', 'handoffs', 'drops', 'moved', 'stops', 'missingConfig', 'warnings'];
 
 test('the plan carries every top-level key and no diff text', async () => {
   const { f } = withPrs();
@@ -351,4 +351,25 @@ test('open execution cards with no milestone are a no-milestone warning, listed,
   assert.ok(w, JSON.stringify(out.warnings));
   assert.deepEqual(w.cards, [B]);
   assert.match(w.message, /assign/);
+});
+
+test('a blocker the card only ships after, or whose work is all in another repo, is no ancestor: nothing of it replays, and the plan lists the gate', async () => {
+  const plain = respikeFixture();
+  const coded = json(await plain.run('preflight', pick));
+  assert.deepEqual([coded.ancestors.map(a => [a.key, a.mode]), coded.order.map(e => e.key), coded.gates], [[[A, 'replay']], [A, B], []]);
+
+  const after = respikeFixture({ issues: ([a, b]) => [a, { ...b, description: `Sale después de ${A}.` }] });
+  const shipped = json(await after.run('preflight', pick));
+  assert.deepEqual([shipped.ancestors, shipped.order, shipped.gates], [[], [{ key: B, mode: 'spike' }], [{ from: A, to: B, kind: 'ships-after' }]]);
+
+  // A's record puts its work in backend; B's Repo: line and record put it in frontend, a configured repo off the project.
+  const other = respikeFixture({
+    issues: ([a, b]) => [a, { ...b, description: 'Repo: frontend' }],
+    config: c => ({ ...c, repos: { ...c.repos, frontend: { name: 'frontend-repo', github: 'acme/frontend', checkout: null, url: 'https://github.com/acme/frontend.git', remote: 'origin', defaultBranch: 'main', setup: [] } } }),
+  });
+  const recordB = join(other.dataDir, SLUG, `${B}.json`);
+  const record = JSON.parse(readFileSync(recordB, 'utf8'));
+  writeFileSync(recordB, JSON.stringify({ ...record, size: { ...record.size, repos: ['frontend-repo'] } }, null, 2));
+  const split = json(await other.run('preflight', pick));
+  assert.deepEqual([split.ancestors, split.order, split.gates], [[], [{ key: B, mode: 'spike' }], [{ from: A, to: B, kind: 'other-repo' }]]);
 });

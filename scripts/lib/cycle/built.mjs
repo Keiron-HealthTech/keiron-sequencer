@@ -3,6 +3,7 @@ import { localWork, startedBy } from '../next/clones.mjs';
 import { pullRequests } from '../next/github.mjs';
 import { allowedRepos } from '../spike/config.mjs';
 import { isMerged, isOpen } from '../start/base.mjs';
+import { carriesKey } from '../start/checkout.mjs';
 
 export const MERGED_LEFT = 0.1;
 export const OPEN_PR_LEFT = 0.25;
@@ -59,7 +60,12 @@ export function readBuilt({ raw, team, config, gh, git, listDir }) {
     ...[...prs.failedFor].map(([key, message]) => `${key}: ${message}`),
     ...[...work.failed.values()],
   ].map(message => `build state may be incomplete: ${message}`);
-  return { built, warnings };
+  // What repoIdsOf reads for a card's repos besides its text and record: its PRs and the repos holding a pushed branch.
+  const evidenceOf = key => ({
+    prs: prs.byKey.get(key) ?? [],
+    branchRepos: [...work.repos].filter(([, r]) => Object.keys(r.heads).some(n => carriesKey(n, key))).map(([dir]) => dir),
+  });
+  return { built, warnings, evidenceOf };
 }
 
 export function builtState(key, prs, work, defaultOf) {

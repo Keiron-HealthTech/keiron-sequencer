@@ -1,3 +1,4 @@
+import { splitGates } from '../gates.mjs';
 import { analyzeProject, isExecutionCard } from '../graph.mjs';
 import { planHash } from '../harvest.mjs';
 import { localDay, rankCards } from '../next-order.mjs';
@@ -15,7 +16,8 @@ const inside = (at, c) => Date.parse(at) >= Date.parse(c.startsAt) && Date.parse
 
 // built: card -> its build state from GitHub and branches (readBuilt); buildWarnings: what that read could not see.
 // focus: milestone names whose cards, with their open blockers, rank ahead of everything else, in the order given.
-export function computeCyclePlan({ raw, context, team, records, guesses = {}, availability = {}, built = new Map(), buildWarnings = [], focus = [], now }) {
+// gates: { descriptionOf, reposOf } for splitGates; a gate still holds its card back like a code dependency, only named so.
+export function computeCyclePlan({ raw, context, team, records, guesses = {}, availability = {}, built = new Map(), buildWarnings = [], focus = [], gates = null, now }) {
   const refusals = [];
   if (!context.next) refusals.push('the team has no next cycle');
   if (!context.members.length) refusals.push('the project has no members');
@@ -51,7 +53,9 @@ export function computeCyclePlan({ raw, context, team, records, guesses = {}, av
     return { ...p, availability: share, ...capacityOf({ personId: p.id, completed: [...completed, ...mergedOpen], progress, past: context.past, active: context.active, availability: share, next: context.next, sizeOf }) };
   });
 
-  const filled = fillCycle({ people, fixed, candidates, edges: a.edges.map(e => ({ from: e.from, to: e.to })), done, sizeOf });
+  const offMap = open.flatMap(c => c.offMapBlockers.map(from => ({ from, to: c.key })));
+  const gated = gates ? splitGates([...a.edges, ...offMap], gates).gates : [];
+  const filled = fillCycle({ people, fixed, candidates, edges: a.edges.map(e => ({ from: e.from, to: e.to })), gates: gated, done, sizeOf });
   const before = key => ({ cycleId: issueOf.get(key).cycle?.id ?? null, assigneeId: issueOf.get(key).assignee?.id ?? null });
   const addOp = c => ({
     type: 'issue.update', card: c.key, issueId: c.id, set: { cycleId: context.next.id, ...(c.assigns ? { assigneeId: c.assignee.id } : {}) }, before: before(c.key),

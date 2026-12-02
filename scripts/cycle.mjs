@@ -12,10 +12,11 @@ import { approvalError } from './lib/harvest.mjs';
 import {
   fetchCycleContext, fetchDescriptions, fetchProject, fetchProjectMap, parseProjectRef, readLinearKey, redact,
 } from './lib/linear-fetch.mjs';
-import { readRecords } from './lib/records.mjs';
+import { isLive, readRecords } from './lib/records.mjs';
 import { loadConfig } from './lib/spike/config.mjs';
 import { ghRunner, gitRunner } from './lib/spike/exec.mjs';
 import { dataDirFor, sequencerHome } from './lib/spike/home.mjs';
+import { repoIdsOf } from './lib/start/checkout.mjs';
 
 const SCRIPT = fileURLToPath(import.meta.url);
 
@@ -129,9 +130,18 @@ function buildState(raw, team, { home, gh, git, listDir }) {
   try {
     config = loadConfig(home);
   } catch (e) {
-    return { built: new Map(), warnings: [`build state not read: ${e.message}`] };
+    return { built: new Map(), warnings: [`build state not read: ${e.message}`], config: null, evidenceOf: () => ({}) };
   }
-  return readBuilt({ raw, team, config, gh, git, listDir });
+  return { ...readBuilt({ raw, team, config, gh, git, listDir }), config };
+}
+
+// What splitGates reads: each card's description, and its repos from the sources next reads.
+function gateContext(raw, records, descriptions, { config, evidenceOf }) {
+  const titleOf = new Map(raw.issues.map(i => [i.identifier, i.title ?? '']));
+  const recordOf = new Map(records.filter(isLive).map(r => [r.card, r]));
+  const descriptionOf = key => descriptions.get(key)?.description ?? '';
+  const reposOf = key => repoIdsOf({ title: titleOf.get(key) ?? '', description: descriptionOf(key), record: recordOf.get(key) ?? null, ...evidenceOf(key) }, config ?? undefined);
+  return { descriptionOf, reposOf };
 }
 
 async function needs(args, deps) {
@@ -151,8 +161,11 @@ async function plan(args, deps) {
   if (p.early) return p.early;
   const { raw, team, context } = p.live;
   const files = filesOf(deps.dataDir, raw.project.slug);
-  const { built, warnings } = buildState(raw, team, deps);
-  const r = computeCyclePlan({ raw, context, team, records: p.records, guesses: p.guesses, availability: p.availability, built, buildWarnings: warnings, focus: p.focus, now: deps.now() });
+  const state = buildState(raw, team, deps);
+  const { built, warnings } = state;
+  const descriptions = await fetchDescriptions(raw.project.id, p.key, { fetchImpl: deps.fetchImpl });
+  const gates = gateContext(raw, p.records, descriptions, state);
+  const r = computeCyclePlan({ raw, context, team, records: p.records, guesses: p.guesses, availability: p.availability, built, buildWarnings: warnings, focus: p.focus, gates, now: deps.now() });
   if (!r.plan) {
     rmSync(files.plan, { force: true });
     rmSync(files.review, { force: true });

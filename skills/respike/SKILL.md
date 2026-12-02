@@ -306,6 +306,14 @@ Show, in this order:
   every card in `sharedWith` is re-spiked fresh too), or `ancestor-spiked`
   (a blocker above it, listed in `spikedAncestors`, is spiked in this run,
   so its old patch would land on code that spike changes).
+- The `gates`: each blocks relation into a run card that is no code
+  dependency, with its `kind`: `ships-after` (the card's description says
+  "Sale después de" the blocker) or `other-repo` (the blocker's work is all in
+  other repos than the card's, read from title or `Repo:` line, spike record,
+  PRs and pushed branches). A gate blocker is no ancestor: nothing of it is
+  replayed, spiked, based or ordered under the card, which spikes from the
+  base /keiron-sequencer:start would use. A card whose old patch was cut on
+  top of its gate blocker may not replay cleanly; it turns into a spike then.
 - The `order`, each entry `replay` or `spike`. Ready replays run first; they
   cost no tokens and open no window.
 - For each base behind default (`behind` above 0), its `ownCommits`: the

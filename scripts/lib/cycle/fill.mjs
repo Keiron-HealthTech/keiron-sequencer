@@ -13,9 +13,23 @@ const BAND_RANK = { fixed: 0, committed: 0, stretch: 1 };
 const ratio = p => (p.stretch > 0 ? p.load / p.stretch : Infinity);
 const byShare = (a, b) => ratio(a) - ratio(b) || b.availability - a.availability || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
+// A gate holds its card back like a code dependency, since the card cannot ship first; the reason only names it so.
+const heldBy = (gated, from, to) => (gated.has(`${from}>${to}`) ? `ships after ${from}` : `blocked by ${from}`);
+
+function offMapReason(gated, c) {
+  const shipsAfter = c.offMapBlockers.filter(k => gated.has(`${k}>${c.key}`));
+  const blocking = c.offMapBlockers.filter(k => !shipsAfter.includes(k));
+  return [
+    ...(blocking.length ? [`blocked outside the project by ${blocking.join(', ')}`] : []),
+    ...(shipsAfter.length ? [`ships after ${shipsAfter.join(', ')}, outside the project`] : []),
+  ].join('; ');
+}
+
 // Carry-over and cards already in the next cycle are in it whatever the plan says, so they are placed first and may push a
 // person past capacity; new cards then fill the room left, and a card waits until every open blocker is placed.
-export function fillCycle({ people, fixed, candidates, edges, done, sizeOf }) {
+// gates: the blocks relations, off-project ones included, that are gates (splitGates).
+export function fillCycle({ people, fixed, candidates, edges, gates = [], done, sizeOf }) {
+  const gated = new Set(gates.map(g => `${g.from}>${g.to}`));
   const rows = people.map(p => ({ ...p, load: 0 }));
   const byId = new Map(rows.map(p => [p.id, p]));
   const personOf = assignee => {
@@ -61,8 +75,8 @@ export function fillCycle({ people, fixed, candidates, edges, done, sizeOf }) {
     const blockers = blockersOf(c.key);
     const lost = blockers.find(k => out.get(k)?.band === 'left-out');
     if (c.laterCycle) { place(c, size, 'left-out', null, false, `scheduled for cycle ${c.laterCycle}`); continue; }
-    if (c.offMapBlockers?.length) { place(c, size, 'left-out', null, false, `blocked outside the project by ${c.offMapBlockers.join(', ')}`); continue; }
-    if (lost) { place(c, size, 'left-out', null, false, `blocked by ${lost}`); continue; }
+    if (c.offMapBlockers?.length) { place(c, size, 'left-out', null, false, offMapReason(gated, c)); continue; }
+    if (lost) { place(c, size, 'left-out', null, false, heldBy(gated, lost, c.key)); continue; }
     const floor = Math.max(0, ...blockers.map(k => BAND_RANK[out.get(k).band]));
     const fits = (p, room) => round2(p.load + size.remaining) <= p[room];
     const rooms = floor === 0 ? ['committed', 'stretch'] : ['stretch'];
@@ -82,7 +96,7 @@ export function fillCycle({ people, fixed, candidates, edges, done, sizeOf }) {
     else place(c, size, 'left-out', null, false, 'no room');
   }
   // What is still waiting sits behind a blocker outside the plan or in a loop; name the first one that never landed.
-  for (const c of pending) place(c, sized(c), 'left-out', null, false, `blocked by ${blockersOf(c.key).find(unplacedOrLost)}`);
+  for (const c of pending) place(c, sized(c), 'left-out', null, false, heldBy(gated, blockersOf(c.key).find(unplacedOrLost), c.key));
 
   return {
     people: rows.map(p => {

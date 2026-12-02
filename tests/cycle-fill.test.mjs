@@ -18,7 +18,7 @@ const card = (key, tier, over = {}) => {
   tiers[key] = tier;
   return { key, id: `uuid-${key}`, title: `Card ${key}`, state: TODO, assignee: null, offMapBlockers: [], ...over };
 };
-const fill = ({ people, fixed = [], candidates = [], edges = [], done = new Set() }) => fillCycle({ people, fixed, candidates, edges, done, sizeOf });
+const fill = ({ people, fixed = [], candidates = [], edges = [], gates = [], done = new Set() }) => fillCycle({ people, fixed, candidates, edges, gates, done, sizeOf });
 const byKey = cards => Object.fromEntries(cards.map(c => [c.key, c]));
 
 test('remaining fraction: not started 1, in progress 0.75, in review 0.25', () => {
@@ -189,4 +189,36 @@ test('a person over committed from fixed load gets no new card, assigned or not'
     candidates: [card('ABC-3', 'S', { assignee: A }), card('ABC-4', 'S')],
   });
   assert.deepEqual(out.cards.slice(2).map(c => [c.band, c.reason]), [['left-out', 'Dev A is over committed'], ['left-out', 'no room']]);
+});
+
+test('a gate keeps the band floor and the left-out rule of a code dependency; only the reason names it', () => {
+  const gate = [{ from: 'ABC-2', to: 'ABC-3', kind: 'ships-after' }];
+  const edges = [{ from: 'ABC-2', to: 'ABC-3' }];
+  const floor = fill({
+    people: [person(A, 3, 10), person(B, 10, 10)],
+    candidates: [card('ABC-1', 'L', { assignee: A }), card('ABC-2', 'L', { assignee: A }), card('ABC-3', 'S', { assignee: B })],
+    edges, gates: gate,
+  });
+  // B has committed room, but ABC-3 cannot ship before ABC-2, which is in stretch.
+  assert.deepEqual(floor.cards.map(c => c.band), ['committed', 'stretch', 'stretch']);
+  const lost = fill({
+    people: [person(A, 5, 5), person(B, 10, 10)],
+    candidates: [card('ABC-1', 'XL', { assignee: A }), card('ABC-2', 'L', { assignee: A }), card('ABC-3', 'S', { assignee: B })],
+    edges, gates: gate,
+  });
+  assert.deepEqual(lost.cards.map(c => [c.band, c.reason]), [['committed', null], ['left-out', 'Dev A is full'], ['left-out', 'ships after ABC-2']]);
+  const outside = fill({ people: [person(A, 10, 10)], candidates: [card('ABC-4', 'S', { assignee: A }), card('ABC-5', 'S', { assignee: A })], edges: [{ from: 'ABC-9', to: 'ABC-4' }, { from: 'ABC-4', to: 'ABC-5' }], gates: [{ from: 'ABC-9', to: 'ABC-4', kind: 'other-repo' }] });
+  assert.deepEqual(outside.cards.map(c => c.reason), ['ships after ABC-9', 'blocked by ABC-4']);
+});
+
+test('an off-project gate keeps its card out, named apart from the off-project blockers', () => {
+  const out = fill({
+    people: [person(A, 10, 10)],
+    candidates: [card('ABC-1', 'S', { assignee: A, offMapBlockers: ['OPS-8', 'OPS-9'] }), card('ABC-2', 'S', { assignee: A, offMapBlockers: ['OPS-9'] })],
+    gates: [{ from: 'OPS-9', to: 'ABC-1', kind: 'ships-after' }, { from: 'OPS-9', to: 'ABC-2', kind: 'ships-after' }],
+  });
+  assert.deepEqual(out.cards.map(c => [c.band, c.reason]), [
+    ['left-out', 'blocked outside the project by OPS-8; ships after OPS-9, outside the project'],
+    ['left-out', 'ships after OPS-9, outside the project'],
+  ]);
 });

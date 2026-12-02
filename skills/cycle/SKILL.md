@@ -56,8 +56,12 @@ tell the user the CLI looks for `LINEAR_API_KEY` or
 - **Fill:** the rest in /next's order (deadline, milestone order, card due
   date, critical path, downstream, number). A card waits until every open
   blocker is placed and lands in the same band or later; an open blocker outside
-  the project keeps it out. Assigned cards stay with their assignee; unassigned
-  cards go to the member with the lowest load against their stretch.
+  the project keeps it out. A gate counts the same, since the card cannot ship
+  before it: a "Sale después de" line, or a blocker whose work is all in another
+  repo (by title or `Repo:` line, spike record, PRs and pushed branches, as /next
+  reads it). Its reason says "ships after X" instead of "blocked by X". Assigned
+  cards stay with their assignee; unassigned cards go to the member with the
+  lowest load against their stretch.
 
 ## Step 1: Resolve the project and team
 

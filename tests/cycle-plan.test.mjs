@@ -224,3 +224,27 @@ test('the review offers the options with their apply commands and the recommenda
   assert.ok(md.includes('- **B. With stretch:** 3 cards added. Dev A 4 (committed 3, stretch 4)'), md);
   assert.ok(md.includes('`apply-cmd --with-stretch`'), md);
 });
+
+test('with a gate context, a ship-after line or a blocker in another repo names the gate in the left-out reason', () => {
+  const descriptions = new Map([
+    ['ABC-41', 'Sale después de ABC-40'],
+    ['ABC-42', 'Repo: frontend'], ['ABC-43', 'Repo: backend'],
+    ['ABC-45', 'Repo: backend'], ['ABC-44', 'Repo: backend'], ['ABC-47', 'Repo: frontend'],
+  ]);
+  const gates = { descriptionOf: k => descriptions.get(k) ?? '', reposOf: k => new Set(descriptions.get(k)?.startsWith('Repo: ') ? [descriptions.get(k).slice(6)] : []) };
+  const issues = [
+    ...HISTORY,
+    issue('ABC-40', { cycle: { id: 'cyc-12', number: 12 }, relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ABC-41' } }] } }),
+    issue('ABC-41'),
+    issue('ABC-43', { cycle: { id: 'cyc-12', number: 12 }, relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ABC-42' } }] } }),
+    issue('ABC-42'),
+    issue('ABC-45', { cycle: { id: 'cyc-12', number: 12 }, relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ABC-44' } }] } }),
+    issue('ABC-44'),
+    // ABC-46 names no repo, so its blocker in frontend stays a code dependency.
+    issue('ABC-47', { cycle: { id: 'cyc-12', number: 12 }, relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: 'ABC-46' } }] } }),
+    issue('ABC-46'),
+  ];
+  const reasons = out => Object.fromEntries(out.plan.cards.filter(c => ['ABC-41', 'ABC-42', 'ABC-44', 'ABC-46'].includes(c.key)).map(c => [c.key, c.reason]));
+  assert.deepEqual(reasons(plan(issues, { gates })), { 'ABC-41': 'ships after ABC-40', 'ABC-42': 'ships after ABC-43', 'ABC-44': 'blocked by ABC-45', 'ABC-46': 'blocked by ABC-47' });
+  assert.deepEqual(reasons(plan(issues)), { 'ABC-41': 'blocked by ABC-40', 'ABC-42': 'blocked by ABC-43', 'ABC-44': 'blocked by ABC-45', 'ABC-46': 'blocked by ABC-47' });
+});

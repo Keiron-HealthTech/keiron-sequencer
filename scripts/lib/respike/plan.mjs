@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { exitError } from '../cli.mjs';
+import { splitGates } from '../gates.mjs';
 import { analyzeProject } from '../graph.mjs';
 import { canonicalJson } from '../harvest.mjs';
 import { fetchDescriptions, fetchProject, fetchProjectMap } from '../linear-fetch.mjs';
@@ -11,7 +12,7 @@ import { allowedRepos, loadConfig } from '../spike/config.mjs';
 import { displayData, trialPatchRoot, trialReferenceDir } from '../spike/home.mjs';
 import { activeRunFor, latestRun } from '../spike/state.mjs';
 import { tracksOf } from '../spike/tracks.mjs';
-import { cardRepos } from '../start/checkout.mjs';
+import { cardRepos, carriesKey, repoIdsOf, titleTag } from '../start/checkout.mjs';
 import { classifyBuilt, decideBases, neededCandidates, pinBranch, readPrLists, readRefs, resolvePending } from './built.mjs';
 import { coverage, touchedRepos } from './coverage.mjs';
 import { prCheckPlan } from './pr-check.mjs';
@@ -152,9 +153,10 @@ export async function buildRespikePlan(ref, key, {
   const known = await fetchProject(ref, key, { fetchImpl });
   const raw = await fetchProjectMap(ref, key, { fetchImpl, project: known });
   const descriptions = await fetchDescriptions(raw.project.id, key, { fetchImpl });
-  const analysis = analyzeProject(raw);
+  const mapped = analyzeProject(raw);
   const { slug } = raw.project;
-  const cardOf = k => ({ ...analysis.cards.find(c => c.key === k), description: descriptions.get(k)?.description ?? '' });
+  const descriptionOf = k => descriptions.get(k)?.description ?? '';
+  const cardOf = k => ({ ...mapped.cards.find(c => c.key === k), description: descriptionOf(k) });
   const live = readRecords(join(dataDir, slug)).records.filter(isLive);
   const records = new Map(live.map(r => [r.card, r]));
 
@@ -162,6 +164,15 @@ export async function buildRespikePlan(ref, key, {
   const defaults = fetchDefaults(git, config, local);
   const refs = new Map(local.map(d => [d, readRefs(git, config.repos[d])]));
   const prs = readPrLists(gh, config, slug);
+  // A gate blocker adds no code its card needs, so it is no ancestor: nothing of it is replayed, spiked or based under the
+  // card. Its repos come from the same sources next reads: title or Repo: line, spike record, PRs and pushed branches.
+  const reposOf = k => repoIdsOf({
+    ...cardOf(k), record: records.get(k) ?? null,
+    prs: [...prs].filter(([, list]) => list.some(p => titleTag(k).test(String(p.title ?? '')))).map(([repoDir]) => ({ repoDir })),
+    branchRepos: [...refs].filter(([, r]) => Object.keys(r.tracking).some(n => carriesKey(n, k))).map(([dir]) => dir),
+  }, config);
+  const split = splitGates(mapped.edges, { descriptionOf, reposOf });
+  const analysis = { ...mapped, edges: split.code };
   const pin = (dir, branch) => pinBranch(git, config.repos[dir].checkout, branch);
   const classified = classifyBuilt(analysis, { config, prs, refs, answers, pin });
   const builtKeys = new Set([...classified.built.map(b => b.key), ...classified.pending.map(p => p.key)]);
@@ -210,6 +221,7 @@ export async function buildRespikePlan(ref, key, {
     selection,
     built: needed,
     ancestors,
+    gates: split.gates.filter(g => modes.has(g.to)),
     bases: {},
     order: ordered.order.map(k => ({ key: k, mode: modes.get(k) })),
     tracks,
