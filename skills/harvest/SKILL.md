@@ -42,27 +42,38 @@ only (no network, no key) and prints draft `code` edges from fixups and from
 `reorder` findings that name a card in their `ref` (`linear:<CARD>`: the
 spike used that card's code with no edit of its lines, so no fixup shows it),
 and draft splits from `alias.splitFrom`. A pair whose records name different
-repos is drafted as a `deploy` edge instead, its `evidence` starting with
-`cross-repo:`: neither card can stack on the other's branch. Every draft carries `"draft": true`. Pairs
+repos is drafted as a `contract` edge when its evidence names an API, a
+message or an event (a route, an endpoint, a queue, a topic, a webhook, a
+payload, an HTTP verb and path), and as a `deploy` edge otherwise, its
+`evidence` starting with `cross-repo:`: neither card can stack on the
+other's branch. Check the kind: the words only suggest it. Every draft carries `"draft": true`. Pairs
 already in `edges`, `removals` or `rejected` are left out.
 
 ## Step 2: Curate
 
 Write `~/.keiron-sequencer/<slug>/harvest/harvest.json` (`schemaVersion: 1`, `project.slug`).
 
-- `edges[{from, to, kind, evidence}]`: `kind` is `code`, `deploy` or `gate`. A
-  `deploy` or `gate` edge needs none of the blocker's code: the plan writes
-  "Sale después de <blocker>: no necesita su código." into the blocked card's
-  notes, under «Orden con otras tarjetas», and /keiron-sequencer:next and
-  /keiron-sequencer:start read it as a gate on merging and deploying instead
-  of a blocker to stack on. A Linear relation with no such line is a `code`
+- `edges[{from, to, kind, evidence}]`: `kind` is `code`, `deploy`,
+  `contract` or `gate`. A `deploy`, `contract` or `gate` edge needs none of
+  the blocker's code: the plan writes "Sale después de <blocker>: no necesita
+  su código." into the blocked card's notes, under «Orden con otras
+  tarjetas», and /keiron-sequencer:next and /keiron-sequencer:start read it
+  as a gate on merging and deploying instead of a blocker to stack on. A
+  `contract` edge is for a card that uses what the blocker adds, a route, a
+  queue message or an event, not only one that ships after it: its line is
+  "Usa el contrato de <blocker>: construye contra la ruta, el mensaje o el
+  evento que esa tarjeta agrega, sin inventarlo; no necesita su código.", and
+  next holds the card (`contract-undefined`) until the blocker has a PR,
+  draft, branch or worktree to build against, or the card writes the
+  contract out under `Contrato:`. Plain shipping order stays `deploy`. A Linear relation with no such line is a `code`
   dependency, so list a hand-made relation that only orders shipping here
   with its kind (it is kept, and gets the line). A `code` edge is for two
   cards in one repo: a branch cannot be stacked across repos, so a card that
   only calls another repo's work (its route, its event) builds and tests
   without it and only ships after it. The plan refuses a `code` edge whose
   cards are in different repos as `cross-repo-code`, naming both repos; make
-  it `deploy` (or `gate`), and for a new card's `blocks`, move it to `edges`
+  it `deploy`, `contract` (it uses a route, message or event the blocker
+  adds) or `gate`, and for a new card's `blocks`, move it to `edges`
   as `deploy` from `new:<key>`. The plan places a card by its title or `Repo:`
   line, its spike record, its PRs and its pushed branches (a new card by its
   `repo`), the same sources /keiron-sequencer:next reads, which treats a

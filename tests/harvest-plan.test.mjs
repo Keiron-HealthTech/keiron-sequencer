@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
   caseSource, computePlan, descriptionHash, liveIndex, normalizeDescription, renderNotesBlock, renderReview, textSource, unlinked,
 } from '../scripts/lib/harvest.mjs';
+import { markers } from '../scripts/lib/next/text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 
 guardNetwork();
@@ -513,7 +514,7 @@ test('a code edge between cards in different repos is refused as cross-repo-code
   const r = plan({ edges: [e('CRM-1', 'CRM-2'), e('CRM-2', 'CRM-3')] }, world(['CRM-1', 'CRM-2', 'CRM-3']), repos);
   assert.equal(r.plan, null);
   assert.deepEqual(r.refusals.map(x => [x.kind, x.from, x.to, x.repos]), [['cross-repo-code', 'CRM-1', 'CRM-2', { from: ['web-repo'], to: ['app-repo'] }]]);
-  assert.match(messages(r)[0], /^edges\[0\]: CRM-1 is in web-repo and CRM-2 in app-repo: .*make it kind deploy \(it ships after the blocker\) or gate$/);
+  assert.match(messages(r)[0], /^edges\[0\]: CRM-1 is in web-repo and CRM-2 in app-repo: .*make it kind deploy \(it ships after the blocker\), contract \(it uses a route, message or event the blocker adds\) or gate$/);
 });
 
 test('a live code edge across repos is refused too: switching it to deploy is what writes its line', () => {
@@ -521,13 +522,22 @@ test('a live code edge across repos is refused too: switching it to deploy is wh
   assert.deepEqual(r.refusals.map(x => x.kind), ['cross-repo-code']);
 });
 
-test('a deploy or gate edge across repos is accepted', () => {
+test('a deploy, contract or gate edge across repos is accepted', () => {
   const repos = inRepos(['CRM-1', ['web-repo']], ['CRM-2', ['app-repo']]);
-  for (const kind of ['deploy', 'gate']) {
+  for (const kind of ['deploy', 'contract', 'gate']) {
     const r = plan({ edges: [e('CRM-1', 'CRM-2', { kind })] }, world(['CRM-1', 'CRM-2']), repos);
     assert.deepEqual(r.refusals, [], kind);
     assert.deepEqual(r.plan.ops.filter(op => op.type === 'relation.create'), [created('CRM-1', 'CRM-2', { kind })], kind);
   }
+});
+
+test('a contract edge writes "Usa el contrato de" into the blocked card, which next and start read as a contract gate', () => {
+  const r = plan({ edges: [e('CRM-1', 'CRM-2', { kind: 'contract' })] }, world(['CRM-1', 'CRM-2']), inRepos(['CRM-1', ['web-repo']], ['CRM-2', ['app-repo']]));
+  const [notes] = r.plan.ops.filter(op => op.type === 'notes.replace');
+  assert.equal(notes.card, 'CRM-2');
+  assert.match(notes.after.block, /- \*\*CRM-1\.\*\* Usa el contrato de CRM-1: construye contra la ruta, el mensaje o el evento que esa tarjeta agrega, sin inventarlo; no necesita su código\./);
+  const m = markers(notes.after.block);
+  assert.deepEqual([m.after, m.contract, m.writesContract], [['CRM-1'], ['CRM-1'], false]);
 });
 
 test('a code edge is not checked when either repo is unknown, and passes when the cards share a repo', () => {

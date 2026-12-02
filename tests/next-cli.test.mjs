@@ -116,7 +116,10 @@ test('a card placed in its repo by its spike record gets a blocker in another re
   const { out: unplaced } = await parsed(planWith([]));
   assert.deepEqual(unplaced.free.map(c => [c.key, c.base?.kind, c.gates]), [['ABC-2', 'stack', []]]);
   const { out } = await parsed(planWith([startRecord('ABC-2')]));
-  assert.deepEqual(out.free.map(c => [c.key, c.repo, c.base?.kind, c.gates]), [['ABC-2', 'app-repo', 'default', [{ kind: 'card', card: 'ABC-1', text: 'do not merge or deploy before ABC-1 is merged' }]]]);
+  assert.deepEqual(out.free.map(c => [c.key, c.repo, c.base?.kind, c.gates]), [['ABC-2', 'app-repo', 'default', [{
+    kind: 'card', card: 'ABC-1', text: 'do not merge or deploy before ABC-1 is merged',
+    work: { kind: 'pr', repo: 'web', github: 'acme/web', number: 1, url: 'https://github.com/acme/web/pull/1', draft: false, state: 'open', branch: 'abc-1-x', read: ['gh pr diff 1 --repo acme/web'] },
+  }]]]);
 });
 
 test('records give free cards their size, and an invalid record is a warning', async t => {

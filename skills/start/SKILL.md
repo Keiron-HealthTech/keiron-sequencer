@@ -102,6 +102,16 @@ Show, in this order:
     its `checkouts` give each one's configured checkout: Step 5 offers to
     carry the start there.
   - `no-branch-name`: Linear gives the card no branch name.
+  - `contract-undefined`: the card uses the contract of a card (its `gates`
+    entry has `contract: true`) that has no PR, draft, branch or worktree yet,
+    and the card writes no `Contrato:` itself. Its interface does not exist,
+    so the plan stops: start that card first, or write the contract into this
+    card's text and plan again.
+  - `contract-in-card` (`blocking: false`): the contract's card has no work
+    yet, but this card writes the contract out, so it starts against that.
+  - `contract-unverified` (`blocking: false`): no work of the contract's card
+    was found, but a read that could hold it failed. The plan does not stop:
+    say the contract may not exist yet.
   - `unstarted-blocker`: a blocker has not started; name it and the
     inversion (this card depends on work nobody began).
   - `wait-blocker`, `push-reviews`: the base is not ready yet.
@@ -139,10 +149,24 @@ Show, in this order:
   blocker whose work is all in other repos than the card's, which no branch
   can stack on: it is no blocker and gives no base, so the card starts from
   the default branch)
-  with its Linear state, and each `decision` gate (an open decision of the
-  record tagged `gate`). They are in `brief.gates` too: carry them to the
-  workflow as conditions to clear before merging or deploying, never before
-  building. `--blocker <CARD>` makes such a card a code blocker again.
+  with its Linear state and its `work`: where the blocker's work is (`kind`
+  `pr` with its `url` and `draft`, `branch` for a pushed branch, `local` for
+  a local branch or worktree with its `path`, and `local` next to a PR or
+  branch a clone also holds), with `read`, the commands that show its diff;
+  `null` when it has none. Each `decision` gate (an open decision of the
+  record tagged `gate`) follows. They are in `brief.gates` too: carry them to
+  the workflow as conditions to clear before merging or deploying, never
+  before building, and hand the workflow each card gate's `work` and `read`.
+  `--blocker <CARD>` makes such a card a code blocker again.
+- A `contract` gate (`contract: true`, written "Usa el contrato de <CARD>"
+  in the card) is a card gate whose card uses what the blocker adds: a
+  route, a queue message or an event. Show its `use` and carry it to the
+  workflow as a build instruction: read the blocker's diff with `read`,
+  build against the interface it defines (path, params, message or event,
+  response), never invent one, and flag in the PR whatever the blocker has
+  not settled. With `contractInCard: true` the card writes the contract out
+  under `Contrato:`: build against that and flag that the blocker must match
+  it.
 - The base: `base.kind`, `base.ref`, the PR it stacks on, `base.note`, the
   stack costs, and `base.pushReviews` as "Push these reviews". A stack base
   can be a draft PR (its blocker `warning` says so), or a blocker branch with

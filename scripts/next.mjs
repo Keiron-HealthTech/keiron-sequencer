@@ -6,7 +6,7 @@ import { fetchDescriptions, fetchOffMapIssue, fetchProjectMap, fetchStartedProje
 import { localWork } from './lib/next/clones.mjs';
 import { classify } from './lib/next/free.mjs';
 import { pullRequests } from './lib/next/github.mjs';
-import { textEdges } from './lib/next/text.mjs';
+import { markers, textEdges } from './lib/next/text.mjs';
 import { localDay, rankCards } from './lib/next-order.mjs';
 import { dataInRepoWarning, isLive, readRecords, REPO_DATA_DIR, sizesFor } from './lib/records.mjs';
 import { allowedRepos, loadConfig } from './lib/spike/config.mjs';
@@ -121,7 +121,9 @@ function analyze({ raw, descriptions }, data) {
   const onMap = new Set(a.cards.map(c => c.key));
   const mapText = new Map([...descriptions].filter(([k]) => onMap.has(k)));
   const textFrom = textEdges(mapText).filter(e => onMap.has(e.to) && !onMap.has(e.from)).map(e => e.from);
-  const offMapKeys = [...new Set([...a.cards.flatMap(c => c.offMapBlockers), ...textFrom])].sort();
+  // A card named only in a "Sale después de" or "Usa el contrato de" line is a gate: next needs its state and PRs too.
+  const afterFrom = [...mapText.values()].flatMap(d => markers(d).after).filter(k => !onMap.has(k));
+  const offMapKeys = [...new Set([...a.cards.flatMap(c => c.offMapBlockers), ...textFrom, ...afterFrom])].sort();
   return { analyzed: { ...a, records }, offMapKeys };
 }
 
@@ -159,7 +161,8 @@ function render({ read, analyzed: a, offMap, now, config, gh, git, listDir, defa
   const descriptions = new Map([...[...read.descriptions].filter(([k]) => onMap.has(k)), ...[...offMap].map(([k, v]) => [k, v.description])]);
   // A linked PR matters only for a card that could be free, or for one that blocks such a card.
   const startable = new Set(open.filter(c => STARTABLE.has(c.statusType)).map(c => c.key));
-  const blocking = [...a.edges, ...textEdges(descriptions)].filter(e => startable.has(e.to)).map(e => e.from);
+  const gating = [...startable].flatMap(k => markers(descriptions.get(k)).after.map(from => ({ from, to: k })));
+  const blocking = [...a.edges, ...textEdges(descriptions), ...gating].filter(e => startable.has(e.to)).map(e => e.from);
   const needed = new Set([...startable, ...blocking]);
   const attachments = new Map([
     ...open.filter(c => needed.has(c.key) && c.attachments.length).map(c => [c.key, c.attachments]),

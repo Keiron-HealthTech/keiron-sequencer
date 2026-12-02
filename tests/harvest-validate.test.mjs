@@ -32,8 +32,8 @@ test('a file with one edge per kind and every list filled is valid; every list i
   assert.deepEqual(validateHarvest({ ...VALID, notes: ['CRM-1', 'CRM-2'] }), []);
 });
 
-test('a kind outside code, deploy and gate is rejected naming the entry and the allowed kinds', () => {
-  assert.deepEqual(validateHarvest(withList('edges', [edge({ kind: 'build' })])), ['edges[0].kind must be one of code, deploy, gate']);
+test('a kind outside code, deploy, contract and gate is rejected naming the entry and the allowed kinds', () => {
+  assert.deepEqual(validateHarvest(withList('edges', [edge({ kind: 'build' })])), ['edges[0].kind must be one of code, deploy, contract, gate']);
 });
 
 test('empty or blank evidence and reasons are rejected', () => {
@@ -106,7 +106,7 @@ test('every error comes back in one run, one line each, with the entry index', (
     removals: [{ from: 'CRM-1', to: 'CRM-1', reason: 'r' }],
   });
   assert.deepEqual(errors, [
-    'edges[0].kind must be one of code, deploy, gate',
+    'edges[0].kind must be one of code, deploy, contract, gate',
     'edges[2].evidence must be a non-empty string',
     'removals[0] is a self-edge (CRM-1>CRM-1)',
   ]);

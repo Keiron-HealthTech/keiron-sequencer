@@ -151,6 +151,7 @@ test('the show step renders every plan reason, the non-blocking ones included', 
   const codes = [
     'not-execution-card', 'card-closed', 'repo-unconfigured', 'wrong-repo', 'no-branch-name', 'unstarted-blocker', 'unverified-blocker',
     'wait-blocker', 'push-reviews', 'pr-merged', 'pr-closed', 'gh-unavailable', 'dirty-checkout', 'no-project', 'rename-branch', 'rename-skipped',
+    'contract-undefined', 'contract-in-card', 'contract-unverified',
   ];
   const plan = read('scripts/lib/start/plan.mjs');
   const emitted = [...plan.matchAll(/reason\('([a-z-]+)'/g)].map(m => m[1]);

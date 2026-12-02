@@ -9,6 +9,8 @@ import { allowedRepos, loadConfig } from '../spike/config.mjs';
 import { packStale, readPack } from '../packs.mjs';
 import { displayData } from '../spike/home.mjs';
 import { runChain } from '../spike/run-base.mjs';
+import { contractUse, gateWork } from '../gate-work.mjs';
+import { localWork } from '../next/clones.mjs';
 import { markers } from '../next/text.mjs';
 import { chainTop, classifyBlocker, decideBase, gateText } from './base.mjs';
 import { buildBrief, decisionGates, recordNote, resolvePatches } from './brief.mjs';
@@ -80,7 +82,8 @@ function repoReasons(issue, checkout, config, found, warnings) {
 // deploying until it is done, never a blocker, unless the user names it with --blocker.
 async function gatherBlockers(cardKey, analyzed, flags, { key, fetchImpl, description }, warnings) {
   const card = analyzed.cards.find(c => c.key === cardKey);
-  const after = new Set(markers(description).after.filter(k => k !== cardKey && !flags.blockers.includes(k)));
+  const m = markers(description);
+  const after = new Set(m.after.filter(k => k !== cardKey && !flags.blockers.includes(k)));
   const listed = new Map();
   const add = (k, source) => { if (k !== cardKey && !listed.has(k) && !after.has(k)) listed.set(k, source); };
   for (const e of analyzed.edges) if (e.to === cardKey) add(e.from, 'linear');
@@ -91,7 +94,7 @@ async function gatherBlockers(cardKey, analyzed, flags, { key, fetchImpl, descri
     const issue = await fetchStartIssue(k, key, { fetchImpl });
     if (!issue) { warnings.push(`${cardKey} ships after ${k}, but Linear has no such card`); continue; }
     if (issue.archivedAt || ['completed', 'canceled'].includes(issue.state?.type)) continue;
-    gates.push({ kind: 'card', card: k, text: gateText(k), state: issue.state });
+    gates.push({ kind: 'card', card: k, text: gateText(k), state: issue.state, ...(m.contract.includes(k) ? { contract: true } : {}), attachments: issue.attachments ?? [], title: issue.title, description: issue.description ?? '' });
   }
   const skip = new Set(flags.skip);
   const skippedBlockers = [...listed].filter(([k]) => skip.has(k)).map(([k, source]) => ({ key: k, source }));
@@ -125,7 +128,34 @@ function otherRepoGates(blockers, { issue, record, live, config, named, branchRe
   const branchRepos = branchReposOf(open.map(b => b.key));
   return open
     .filter(b => inOtherRepos(cardIds, repoIdsOf({ title: b.title, description: b.description, record: recordOf(b.key), prs: b.prs, branchRepos: branchRepos.get(b.key) }, config)))
-    .map(b => ({ kind: 'card', card: b.key, text: gateText(b.key), state: b.linearState }));
+    .map(b => ({ kind: 'card', card: b.key, text: gateText(b.key), state: b.linearState, prs: b.prs ?? [] }));
+}
+
+// Each card gate says where the gate card's work is, read as next reads it: its PRs (a gate named in the card text is looked
+// up here), pushed branches and the local branches and worktrees of every clone of the project's repos. A contract gate also
+// says how the card uses that work, and holds the card while there is none and the card does not write the contract out.
+function placeGates(gates, { git, gh, config, slug, cardKey, description }, reasons) {
+  if (!gates.some(g => g.kind === 'card')) return gates;
+  const repoDirs = slug ? allowedRepos(config, slug) : Object.keys(config.repos);
+  const search = repoDirs.map(dir => ({ dir, github: config.repos[dir]?.github ?? null }));
+  const work = localWork(git, { config, repoDirs });
+  const written = markers(description).writesContract;
+  return gates.map(({ prs, attachments, title, description: text, ...g }) => {
+    if (g.kind !== 'card') return g;
+    // Only a failed read of a repo the gate card could be in can hide its work.
+    const repos = repoIdsOf({ title, description: text, prs }, config);
+    const failed = [...work.failed].filter(([dir]) => !repos.size || repos.has(dir)).map(([, message]) => message);
+    const found = prs ? { prs, unavailable: null } : prsFor(gh, { key: g.card, search, known: knownRepos(config), attachments: attachments ?? [], given: [] });
+    const at = gateWork(g.card, { prs: found.prs, work, config, not: cardKey });
+    if (!g.contract) return { ...g, work: at };
+    if (!at) {
+      const unread = [found.unavailable, ...failed].filter(Boolean);
+      if (written) reasons.push(reason('contract-in-card', `${g.card} has no work to read yet: this card writes the contract out, so it starts against that`, false));
+      else if (unread.length) reasons.push(reason('contract-unverified', `${g.card}: no PR, branch or worktree found, but a read failed: ${unread.join('; ')}`, false));
+      else reasons.push(reason('contract-undefined', `${g.card} has no PR, branch or worktree yet (Linear: ${g.state?.name ?? 'unknown'}): its contract is not defined; start it first, or write the contract in this card under "Contrato:"`));
+    }
+    return { ...g, work: at, ...(written ? { contractInCard: true } : {}), use: contractUse(g.card, at, { written }) };
+  });
 }
 
 // key -> the project's repos holding a pushed branch with that key, read as next reads them; a repo whose branches cannot be
@@ -230,12 +260,12 @@ const OWN_PR = {
   'pr-closed': 'a PR of this card was closed without merging; creating a branch starts the card again',
 };
 
-function decideAction(cardStopped, resume, base, branch) {
+function decideAction(cardStopped, resume, base, branch, contractHeld) {
   if (cardStopped) return 'stop';
   if (resume.found) return 'resume';
   if (resume.ask.length) return 'ask';
   if (BASE_REASON[base.kind]) return base.kind;
-  if (!branch.name) return 'stop';
+  if (!branch.name || contractHeld) return 'stop';
   return 'create';
 }
 
@@ -297,7 +327,7 @@ export async function buildPlan(cardKey, { key, fetchImpl, git, gh, home, dataDi
     const branchReposOf = keys => pushedBranchRepos(keys, { git, config, slug, current: checkout.repoDir, heads }, warnings);
     const moved = otherRepoGates(blockers, { issue, record, live, config, named, branchReposOf });
     blockers = blockers.filter(b => !moved.some(g => g.card === b.key));
-    cardGates = [...cardGates, ...moved];
+    cardGates = placeGates([...cardGates, ...moved], { git, gh, config, slug, cardKey, description: issue.description }, reasons);
     resume = findResume(gh, {
       github: settings.github, cardKey, branchName: branch.name, attachments: issue.attachments, checkout, heads, known: knownRepos(config),
     });
@@ -322,7 +352,7 @@ export async function buildPlan(cardKey, { key, fetchImpl, git, gh, home, dataDi
   const pack = noProject ? null : packOf(dataDir, slug, { issue, record, bases });
   if (checkout.dirty > 0) reasons.push(reason('dirty-checkout', `${checkout.dirty} uncommitted or untracked file(s) in the checkout`, false));
   const plan = {
-    action: decideAction(cardStopped, resume, base, branch),
+    action: decideAction(cardStopped, resume, base, branch, reasons.some(r => r.code === 'contract-undefined')),
     reasons,
     card: {
       key: issue.key, id: issue.id, title: issue.title, url: issue.url, state: issue.state, gitBranchName: issue.gitBranchName,

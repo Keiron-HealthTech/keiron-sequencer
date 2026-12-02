@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { caseSource, computePlan, renderNotesBlock, textSource } from '../scripts/lib/harvest.mjs';
+import { gateWork } from '../scripts/lib/gate-work.mjs';
 import { classify } from '../scripts/lib/next/free.mjs';
 import { markers } from '../scripts/lib/next/text.mjs';
 import { draftPack } from '../scripts/lib/packs.mjs';
@@ -109,7 +110,11 @@ const classifyWith = ({ description, blocked = BLOCKED, blocker = BLOCKER, block
   prs: { byKey: new Map(blockerPr ? [['CRM-29', [blockerPr]]] : []), failed: new Map(), failedFor: new Map() }, work: work(), config: CONFIG,
   ...(decisionGates ? { decisionGates } : {}), ...(records ? { records } : {}),
 });
-const WEB_GATE = { kind: 'card', card: 'CRM-29', text: 'do not merge or deploy before CRM-29 is merged' };
+const WEB_WORK = {
+  kind: 'pr', repo: 'web', github: 'acme/web', number: 29, url: 'https://github.com/acme/web/pull/29', draft: false, state: 'open',
+  branch: 'crm-29-x', read: ['gh pr diff 29 --repo acme/web'],
+};
+const WEB_GATE = { kind: 'card', card: 'CRM-29', text: 'do not merge or deploy before CRM-29 is merged', work: WEB_WORK };
 
 test('a blocker whose work is in another repo is a gate, as if the card shipped after it: free from the default branch', () => {
   const out = classifyWith();
@@ -141,7 +146,7 @@ test('a blocker in the same repo is still a code dependency: stacked on while op
   assert.deepEqual(waits.overdue.map(o => [o.key, o.reason]), [['CRM-94', 'blocked']]);
   // The same unstarted blocker in the web repo is only a gate.
   const gated = classifyWith({ blocker: { ...unstarted, title: 'web-repo: Card CRM-29' }, blockerPr: null });
-  assert.deepEqual(gated.free.filter(f => f.key === 'CRM-94').map(f => [f.base.kind, f.gates]), [['default', [WEB_GATE]]]);
+  assert.deepEqual(gated.free.filter(f => f.key === 'CRM-94').map(f => [f.base.kind, f.gates]), [['default', [{ ...WEB_GATE, work: null }]]]);
 });
 
 test('a card that works in both repos, or a blocker whose repo is unknown, keeps the blocker a code dependency', () => {
@@ -161,7 +166,7 @@ test('a blocker the card only ships after never blocks it: it is free from the d
   assert.deepEqual(out.free.map(f => f.key), ['CRM-94']);
   const [free] = out.free;
   assert.deepEqual(free.base, { kind: 'default', ref: 'origin/main', pr: null, costs: [] });
-  assert.deepEqual(free.gates, [{ kind: 'card', card: 'CRM-29', text: 'do not merge or deploy before CRM-29 is merged' }]);
+  assert.deepEqual(free.gates, [WEB_GATE]);
 });
 
 test('a ship-after blocker in the same repo is not stacked on either', () => {
@@ -174,6 +179,11 @@ test('a merged ship-after blocker leaves no gate, and the record\'s gate decisio
   const merged = pr(29, { state: 'MERGED', mergedAt: '2026-11-20T00:00:00Z' });
   const out = classifyWith({ description: 'Sale después de CRM-29.', blockerPr: merged, decisionGates: new Map([['CRM-94', [GATE_TEXT]]]) });
   assert.deepEqual(out.free[0].gates, [{ kind: 'decision', text: GATE_TEXT }]);
+});
+
+const abcWork = (github, repo, over = {}) => ({
+  kind: 'pr', repo, github, number: 2, url: `https://github.com/${github}/pull/2`, draft: false, state: 'open', branch: 'user/abc-2-x',
+  read: [`gh pr diff 2 --repo ${github}`], ...over,
 });
 
 test('start bases a card on the default branch past a ship-after blocker, and carries the gate in the plan and the brief', async t => {
@@ -192,7 +202,10 @@ test('start bases a card on the default branch past a ship-after blocker, and ca
   assert.deepEqual([out.action, out.base.kind, out.base.ref], ['create', 'default', 'origin/main']);
   assert.deepEqual(out.blockers, []);
   assert.deepEqual(out.gates, [
-    { kind: 'card', card: 'ABC-2', text: 'do not merge or deploy before ABC-2 is merged', state: { name: 'In Progress', type: 'started' } },
+    {
+      kind: 'card', card: 'ABC-2', text: 'do not merge or deploy before ABC-2 is merged', state: { name: 'In Progress', type: 'started' },
+      work: abcWork('acme/app', 'app'),
+    },
     { kind: 'decision', text: GATE_TEXT },
   ]);
   assert.deepEqual(out.brief.gates, out.gates);
@@ -217,7 +230,10 @@ test('start bases a card on the default branch past a blocker whose PR is in ano
   const across = await planWith('acme/web');
   assert.deepEqual([across.action, across.base.kind, across.base.ref], ['create', 'default', 'origin/main']);
   assert.deepEqual(across.blockers, []);
-  assert.deepEqual(across.gates, [{ kind: 'card', card: 'ABC-2', text: 'do not merge or deploy before ABC-2 is merged', state: { name: 'In Progress', type: 'started' } }]);
+  assert.deepEqual(across.gates, [{
+    kind: 'card', card: 'ABC-2', text: 'do not merge or deploy before ABC-2 is merged', state: { name: 'In Progress', type: 'started' },
+    work: abcWork('acme/web', 'web'),
+  }]);
   const same = await planWith('acme/app');
   assert.deepEqual([same.base.kind, same.blockers.map(b => b.key), same.gates], ['stack', ['ABC-2'], []]);
   // A blocker the user names stays one, so it waits for its PR in the other repo again.
@@ -225,6 +241,72 @@ test('start bases a card on the default branch past a blocker whose PR is in ano
     const named = await planWith('acme/web', flags);
     assert.deepEqual([named.base.kind, named.blockers.map(b => b.key), named.gates], ['wait', ['ABC-2'], []], flags.join(' '));
   }
+});
+
+test('start holds a contract-gated card until the provider has work, then hands it where that work is', async t => {
+  const provider = state => startIssue('ABC-2', { state, title: 'web-repo: Card ABC-2', relations: { nodes: [{ type: 'blocks', relatedIssue: { identifier: CARD } }] } });
+  const web = appRepo('/fake/web', { name: 'web-repo', github: 'acme/web' });
+  // Each checkout answers with its own remote, so next's scan of local work reads both repos.
+  const remote = (argv, opts) => `origin\tgit@github.com:${opts.cwd === '/fake/web' ? 'acme/web' : 'acme/app'}.git (fetch)\n`;
+  const planWith = async ({ description = 'Do ABC-1.\n\nUsa el contrato de ABC-2.', gh = () => '[]', git = {}, state = { name: 'Todo', type: 'unstarted' } } = {}) => {
+    const f = fakeStartFixture({
+      repos: { app: appRepo(FAKE_CHECKOUT), web },
+      issues: [startIssue(CARD, { gitBranchName: GIT_BRANCH_NAME, description }), provider(state)],
+      records: [record([])], gh, git: { remote, ...git },
+    });
+    t.after(f.dispose);
+    const r = await f.run(['plan', CARD]);
+    assert.equal(r.code, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const unstarted = await planWith();
+  assert.deepEqual([unstarted.action, unstarted.base.kind, unstarted.blockers], ['stop', 'default', []]);
+  const held = unstarted.reasons.find(r => r.code === 'contract-undefined');
+  assert.equal(held.blocking, true);
+  assert.match(held.message, /^ABC-2 has no PR, branch or worktree yet \(Linear: Todo\): its contract is not defined/);
+  const [gate] = unstarted.gates;
+  assert.deepEqual([gate.card, gate.contract, gate.work], ['ABC-2', true, null]);
+  assert.match(gate.use, /its interface does not exist: do not invent it/);
+  assert.deepEqual(unstarted.brief.gates, unstarted.gates);
+  // A failed read of the provider's repo could hide its branch: the plan says so and does not hold the card.
+  const offline = await planWith({ git: { 'ls-remote': (argv, opts) => (opts.cwd === '/fake/web' ? { status: 128, stdout: '', stderr: 'offline' } : `${'a'.repeat(40)}\trefs/heads/main\n`) } });
+  assert.equal(offline.action, 'create');
+  assert.deepEqual(offline.reasons.filter(r => r.code.startsWith('contract-')).map(r => [r.code, r.blocking]), [['contract-unverified', false]]);
+
+  // A draft PR in the provider's repo is enough: the card starts from its own default branch and reads the draft's diff.
+  const draft = await planWith({
+    gh: argv => (argv.includes('--search') && argv[argv.indexOf('--search') + 1] === 'ABC-2' && argv[argv.indexOf('--repo') + 1] === 'acme/web'
+      ? JSON.stringify([{ number: 2, state: 'OPEN', isDraft: true, mergedAt: null, baseRefName: 'main', headRefName: 'user/abc-2-x', title: '[ABC-2] x', url: 'https://github.com/acme/web/pull/2' }])
+      : '[]'),
+    state: { name: 'In Progress', type: 'started' },
+  });
+  assert.deepEqual([draft.action, draft.base.kind], ['create', 'default']);
+  assert.deepEqual(draft.gates[0].work, abcWork('acme/web', 'web', { draft: true }));
+  assert.match(draft.gates[0].use, /^build against the interface ABC-2 adds in its draft PR acme\/web#2 /);
+  assert.equal(draft.reasons.some(r => r.code.startsWith('contract-')), false);
+
+  // A local worktree of the provider is enough too, and the plan says how to read what it holds, committed or not.
+  const tree = await planWith({ git: { 'worktree list': `worktree ${FAKE_CHECKOUT}\nHEAD ${'a'.repeat(40)}\nbranch refs/heads/main\n\nworktree /fake/abc-2\nHEAD ${'b'.repeat(40)}\nbranch refs/heads/user/abc-2-x\n\n` } });
+  assert.equal(tree.action, 'create');
+  assert.deepEqual(tree.gates[0].work, {
+    kind: 'local', repo: 'app', branch: 'user/abc-2-x', path: '/fake/abc-2', worktree: true,
+    read: ['git -C /fake/abc-2 diff origin/main...user/abc-2-x', 'git -C /fake/abc-2 status --short', 'git -C /fake/abc-2 diff HEAD'],
+  });
+
+  // A card that writes the contract out starts before the provider, told to build against its own text.
+  const written = await planWith({ description: 'Do ABC-1.\n\nUsa el contrato de ABC-2.\n\nContrato: GET /items/:id/attachment devuelve { url }.' });
+  assert.equal(written.action, 'create');
+  assert.deepEqual(written.reasons.filter(r => r.code.startsWith('contract-')).map(r => [r.code, r.blocking]), [['contract-in-card', false]]);
+  assert.deepEqual([written.gates[0].contractInCard, written.gates[0].work], [true, null]);
+});
+
+test('start never holds a plain ship-after card for its blocker\'s missing work', async t => {
+  const blocker = startIssue('ABC-2', { state: { name: 'Todo', type: 'unstarted' } });
+  const f = fakeStartFixture({ issues: [startIssue(CARD, { gitBranchName: GIT_BRANCH_NAME, description: 'Do ABC-1.\n\nSale después de ABC-2.' }), blocker], records: [record([])] });
+  t.after(f.dispose);
+  const out = JSON.parse((await f.run(['plan', CARD])).stdout);
+  assert.equal(out.action, 'create');
+  assert.deepEqual(out.gates, [{ kind: 'card', card: 'ABC-2', text: 'do not merge or deploy before ABC-2 is merged', state: { name: 'Todo', type: 'unstarted' }, work: null }]);
 });
 
 test('start places a blocker by its pushed branches in every repo of the project, as next does', async t => {
@@ -249,6 +331,96 @@ test('start places a blocker by its pushed branches in every repo of the project
   const unread = await planWith((argv, opts) => (opts.cwd === '/fake/web' ? { status: 128, stdout: '', stderr: 'offline' } : pushed(['main'])));
   assert.deepEqual([unread.base.kind, unread.blockers.map(b => b.key), unread.gates], ['ask', ['ABC-2'], []]);
   assert.ok(unread.warnings.some(w => /web-repo: its pushed branches could not be read/.test(w)), JSON.stringify(unread.warnings));
+});
+
+// ---------- contract gates: the card uses what the other card adds ----------
+
+test('"Usa el contrato de" names a contract gate, which is a ship-after gate too; a "Contrato" line or heading writes it out', () => {
+  assert.deepEqual(markers('Usa el contrato de CRM-29.'), { ...markers(''), after: ['CRM-29'], contract: ['CRM-29'] });
+  assert.deepEqual(markers('usa el contrato de [CRM-29](https://linear.app/x/issue/CRM-29/web) y CRM-31').contract, ['CRM-29', 'CRM-31']);
+  assert.deepEqual(markers('Sale después de CRM-28.\n\nUsa el contrato de CRM-29.').after, ['CRM-28', 'CRM-29']);
+  assert.deepEqual(markers('Sale después de CRM-28.').contract, []);
+  assert.deepEqual(markers('No usa el contrato de CRM-29.').after, []);
+  for (const text of ['Contrato: GET /items/:id devuelve { url }', '**Contrato:** GET /items/:id', '- Contrato: cola items.created', '## Contrato\n\nGET /items/:id']) {
+    assert.equal(markers(text).writesContract, true, text);
+  }
+  // Harvest's own order note names the contract but never writes it out.
+  for (const text of ['## Contrato\n', 'Usa el contrato de CRM-29: construye contra la interfaz que agrega.', 'El contrato está en CRM-29.']) {
+    assert.equal(markers(text).writesContract, false, text);
+  }
+});
+
+const CONTRACT = 'Haz el chequeo.\n\nUsa el contrato de CRM-29.';
+const UNSTARTED_WEB = { ...BLOCKER, status: 'Todo', statusType: 'unstarted' };
+const workWith = ({ heads = {}, local = [] } = {}) => {
+  const w = work();
+  w.repos.get('web').heads = { main: SHA, ...heads };
+  w.local = local;
+  return w;
+};
+const classifyContract = ({ description = CONTRACT, blocker = UNSTARTED_WEB, blockerPr = null, w = workWith(), prsFailed = new Map() } = {}) => classify({
+  cards: [blocker, BLOCKED], edges: [], offMap: new Map(),
+  descriptions: new Map([['CRM-94', description], ['CRM-29', 'Agrega la ruta.']]), viewer: { id: 'me', name: 'Me' },
+  prs: { byKey: new Map(blockerPr ? [['CRM-29', [blockerPr]]] : []), failed: prsFailed, failedFor: new Map() }, work: w, config: CONFIG,
+});
+
+test('a contract gate holds the card while the provider has no PR, branch or worktree', () => {
+  const out = classifyContract();
+  assert.deepEqual(out.free.map(f => f.key), ['CRM-29']);
+  const held = out.held.find(h => h.key === 'CRM-94');
+  assert.equal(held.reason, 'contract-undefined');
+  assert.match(held.detail, /^CRM-29 \(web-repo\) has no PR, branch or worktree yet \(Linear: Todo\): its contract is not defined/);
+  assert.deepEqual(out.overdue.map(o => [o.key, o.reason]), [['CRM-94', 'contract-undefined']]);
+  // A plain ship-after gate on the same unstarted card never holds it.
+  const plain = classifyContract({ description: 'Haz el chequeo.\n\nSale después de CRM-29.' });
+  assert.deepEqual(plain.free.filter(f => f.key === 'CRM-94').map(f => [f.key, f.gates]), [['CRM-94', [{ kind: 'card', card: 'CRM-29', text: 'do not merge or deploy before CRM-29 is merged', work: null }]]]);
+});
+
+test('a contract gate frees the card once the provider\'s work exists in any form, and says where to read it', () => {
+  const gateOf = out => {
+    const free = out.free.find(f => f.key === 'CRM-94');
+    assert.equal(free.base.kind, 'default');
+    const [gate] = free.gates;
+    assert.equal(gate.contract, true);
+    return gate;
+  };
+  const draft = gateOf(classifyContract({ blockerPr: { ...WEB_PR, isDraft: true } }));
+  assert.deepEqual(draft.work, { ...WEB_WORK, draft: true });
+  assert.match(draft.use, /^build against the interface CRM-29 adds in its draft PR acme\/web#29 .*do not invent any of it, and flag in the PR what CRM-29 has not settled yet$/);
+  const pushed = gateOf(classifyContract({ w: workWith({ heads: { 'user/crm-29-ruta': SHA } }) }));
+  assert.deepEqual(pushed.work, {
+    kind: 'branch', repo: 'web', branch: 'user/crm-29-ruta', path: '/src/web',
+    read: ['git -C /src/web fetch origin user/crm-29-ruta', 'git -C /src/web diff origin/main...origin/user/crm-29-ruta'],
+  });
+  const tree = { repoDir: 'web', path: '/src/web-crm-29', branch: 'user/crm-29-ruta', kind: 'worktree' };
+  const local = gateOf(classifyContract({ w: workWith({ local: [tree] }) }));
+  assert.deepEqual(local.work, {
+    kind: 'local', repo: 'web', branch: 'user/crm-29-ruta', path: '/src/web-crm-29', worktree: true,
+    read: ['git -C /src/web-crm-29 diff origin/main...user/crm-29-ruta', 'git -C /src/web-crm-29 status --short', 'git -C /src/web-crm-29 diff HEAD'],
+  });
+  assert.match(local.use, /in its local worktree user\/crm-29-ruta at \/src\/web-crm-29 /);
+  // A PR with a local worktree of its branch names both: the worktree may hold what is not pushed yet.
+  const both = gateOf(classifyContract({ blockerPr: WEB_PR, w: workWith({ local: [tree] }) }));
+  assert.deepEqual(both.work.local, { repo: 'web', branch: 'user/crm-29-ruta', path: '/src/web-crm-29', worktree: true });
+  assert.equal(both.work.read[0], 'gh pr diff 29 --repo acme/web');
+  // A branch of the gated card itself is never the provider's work.
+  const own = workWith({ heads: { 'user/crm-94-crm-29': SHA }, local: [{ ...tree, branch: 'user/crm-94-crm-29', path: '/src/web-crm-94' }] });
+  assert.equal(gateWork('CRM-29', { work: own, config: CONFIG, not: 'CRM-94' }), null);
+  assert.equal(gateWork('CRM-29', { work: own, config: CONFIG }).kind, 'branch');
+});
+
+test('a merged or done provider leaves no contract gate, and a card that writes the contract out starts before it', () => {
+  const gatesOf = out => out.free.filter(f => f.key === 'CRM-94').map(f => f.gates);
+  assert.deepEqual(gatesOf(classifyContract({ blockerPr: { ...WEB_PR, state: 'MERGED', mergedAt: '2026-11-20T00:00:00Z' } })), [[]]);
+  assert.deepEqual(gatesOf(classifyContract({ blocker: { ...BLOCKER, status: 'Done', statusType: 'completed' } })), [[]]);
+  const [[gate]] = gatesOf(classifyContract({ description: `${CONTRACT}\n\nContrato: GET /items/:id/attachment devuelve { url }.` }));
+  assert.deepEqual([gate.contract, gate.contractInCard, gate.work], [true, true, null]);
+  assert.match(gate.use, /build against the contract written in this card \("Contrato"\)/);
+});
+
+test('a failed read that could hide the provider\'s work leaves the card free and unverified, as for any blocker', () => {
+  const out = classifyContract({ prsFailed: new Map([['acme/web', 'gh pr list --repo acme/web failed (1): offline']]) });
+  assert.match(out.free.find(f => f.key === 'CRM-94').unverified, /CRM-29: gh pr list --repo acme\/web failed/);
 });
 
 // ---------- harvest writes the marker for its deploy and gate edges ----------

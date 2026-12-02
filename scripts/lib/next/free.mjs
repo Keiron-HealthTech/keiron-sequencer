@@ -1,3 +1,4 @@
+import { contractUse, gateWork } from '../gate-work.mjs';
 import { chainTop, classifyBlocker, decideBase, gateText, isMerged, isOpen } from '../start/base.mjs';
 import { cardRepos, carriesKey, inOtherRepos, repoIdsOf } from '../start/checkout.mjs';
 import { startedBy } from './clones.mjs';
@@ -119,16 +120,45 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
     return { branches, elsewhere };
   }
 
+  const done = key => (prs.byKey.get(key) ?? []).some(isMerged)
+    || [onMap.get(key)?.statusType, offMap.get(key)?.state?.type].includes('completed');
+  const workOf = (key, cardKey) => gateWork(key, { prs: prs.byKey.get(key) ?? [], work, config, not: cardKey });
+
   // A card the card only ships after, or a blocker whose work is all in other repos, is a gate until it is merged or done:
-  // never a blocker, so the card starts from the default.
+  // never a blocker, so the card starts from the default. Each card gate says where the blocker's work is; a contract gate
+  // also says how the card uses it.
   function gatesOf(c, otherRepo) {
-    const done = key => (prs.byKey.get(key) ?? []).some(isMerged)
-      || [onMap.get(key)?.statusType, offMap.get(key)?.state?.type].includes('completed');
-    const cardsAfter = [...new Set([...markers(describe(c.key)).after, ...otherRepo])];
+    const m = markers(describe(c.key));
+    const cardsAfter = [...new Set([...m.after, ...otherRepo])];
     return [
-      ...cardsAfter.filter(key => key !== c.key && !done(key)).map(key => ({ kind: 'card', card: key, text: gateText(key) })),
+      ...cardsAfter.filter(key => key !== c.key && !done(key)).map(key => {
+        const work = workOf(key, c.key);
+        const contract = m.contract.includes(key);
+        return {
+          kind: 'card', card: key, text: gateText(key), work,
+          ...(contract ? { contract: true, ...(m.writesContract ? { contractInCard: true } : {}), use: contractUse(key, work, { written: m.writesContract }) } : {}),
+        };
+      }),
       ...(decisionGates.get(c.key) ?? []).map(text => ({ kind: 'decision', text })),
     ];
+  }
+
+  // A contract gate holds the card until the contract exists: the provider's work is readable (a PR, drafts included, a pushed
+  // branch, a local branch or worktree), or it is merged or done, or the card writes the contract out. A failed read that could
+  // hide the provider's work leaves the card free and unverified, as for any blocker.
+  function undefinedContract(c, uncertain) {
+    const m = markers(describe(c.key));
+    if (m.writesContract) return null;
+    for (const key of m.contract.filter(k => k !== c.key)) {
+      if (done(key) || workOf(key, c.key)) continue;
+      const dir = onMap.has(key) ? repoOf(key) : null;
+      const failures = [ghFailure(dir), gitFailure(dir), cardFailure(key)].filter(Boolean);
+      if (failures.length) { uncertain.push(...failures.map(f => `${key}: ${f}`)); continue; }
+      const state = onMap.get(key)?.status ?? offMap.get(key)?.state?.name ?? null;
+      return `${key}${dir ? ` (${config.repos[dir]?.name ?? dir})` : ''} has no PR, branch or worktree yet${state ? ` (Linear: ${state})` : ''}: `
+        + 'its contract is not defined; start it first, or write the contract in this card under "Contrato:"';
+    }
+    return null;
   }
 
   // otherRepo collects the blockers whose work is all in other repos than the card's: gates, not blockers.
@@ -177,6 +207,8 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
     const definite = ownReason(c, own);
     if (definite) { notFree(definite.reason, definite.detail); continue; }
     for (const failure of [ghFailure(dir), gitFailure(dir), cardFailure(c.key)]) if (failure) uncertain.push(failure);
+    const contractHeld = undefinedContract(c, uncertain);
+    if (contractHeld) { notFree('contract-undefined', contractHeld); continue; }
 
     const otherRepo = [];
     const blockers = blockersOf(c, dir, uncertain, otherRepo);

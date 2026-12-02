@@ -13,7 +13,9 @@ export const NOTES_TITLE = 'Notas del agente';
 // Blocks written before decisions joined the cases carry this title; they are replaced, never duplicated.
 export const LEGACY_NOTES_TITLE = 'Notas del agente (casos de aceptación)';
 
-const KINDS = ['code', 'deploy', 'gate'];
+const KINDS = ['code', 'deploy', 'contract', 'gate'];
+// Evidence that one card uses an interface the other adds, rather than only shipping after it: a route, a queue message, an event.
+const INTERFACE = /\b(?:routes?|endpoints?|api|webhooks?|queues?|topics?|messages?|events?|payloads?|contracts?|rutas?|colas?|mensajes?|eventos?|contratos?)\b|\b(?:GET|POST|PUT|PATCH|DELETE) \//i;
 const CARD_KEY = /^[A-Z]+-\d+$/;
 const NOTE_ID = /^[cdo]\d+$/;
 const SOURCE_HASH = /^[0-9a-f]{12}$/;
@@ -202,14 +204,15 @@ export function draftFromRecords(records, harvest) {
     ...(d.patches.size ? [`fixup: ${[...d.patches].sort(([a], [b]) => compare(a, b)).map(shown).join(', ')}`] : []),
     ...(d.reorders.length ? [`reorder: ${d.reorders.join(', ')}`] : []),
   ].join('; ');
-  // Cards in different repos never share code a branch could stack on, so their pair is drafted as a deploy edge.
+  // Cards in different repos never share code a branch could stack on, so their pair is drafted as a contract edge when its
+  // evidence names an API, a message or an event, and as a deploy edge otherwise.
   const reposOf = new Map(records.filter(isLive).map(r => [r.card, repoIdsOf({ record: r })]));
   const named = ids => [...ids].sort().join(', ');
   const edges = [...found.entries()].sort(([a], [b]) => compare(a, b)).map(([, d]) => {
     const [from, to] = [reposOf.get(d.from) ?? new Set(), reposOf.get(d.to) ?? new Set()];
     if (!inOtherRepos(from, to)) return { from: d.from, to: d.to, kind: 'code', evidence: evidenceOf(d), draft: true };
     const evidence = `cross-repo: ${d.from} is in ${named(from)}, ${d.to} in ${named(to)}; ${evidenceOf(d)}`;
-    return { from: d.from, to: d.to, kind: 'deploy', evidence, draft: true };
+    return { from: d.from, to: d.to, kind: INTERFACE.test(evidenceOf(d)) ? 'contract' : 'deploy', evidence, draft: true };
   });
   const split = new Set((harvest?.splits ?? []).map(x => pairId(x.parent, x.new)));
   const splits = records
@@ -218,6 +221,11 @@ export function draftFromRecords(records, harvest) {
     .sort((a, b) => compare(pairId(a.parent, a.new), pairId(b.parent, b.new)));
   return { edges, splits };
 }
+
+// The order note a non-code edge writes into the blocked card: the line next and start read as its gate.
+export const orderNote = (kind, from) => (kind === 'contract'
+  ? `Usa el contrato de ${from}: construye contra la ruta, el mensaje o el evento que esa tarjeta agrega, sin inventarlo; no necesita su código.`
+  : `Sale después de ${from}: no necesita su código.`);
 
 export const markerOf = key => '<!-- keiron-sequencer:' + key + ' -->';
 const MARKER = /<!-- keiron-sequencer:([a-z0-9][a-z0-9-]*) -->/g;
@@ -632,7 +640,7 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
     if (entry.kind === 'code' && inOtherRepos(fromRepos, toRepos)) {
       const fix = where.startsWith('newCards')
         ? `move it from blocks to edges as {"from": "${entry.from}", "to": "${entry.to}", "kind": "deploy"}`
-        : 'make it kind deploy (it ships after the blocker) or gate';
+        : 'make it kind deploy (it ships after the blocker), contract (it uses a route, message or event the blocker adds) or gate';
       refusals.push({
         kind: 'cross-repo-code', from: r.from, to: r.to, repos: { from: [...fromRepos].sort(), to: [...toRepos].sort() },
         message: `${where}: ${r.from} is in ${[...fromRepos].sort().join(', ')} and ${r.to} in ${[...toRepos].sort().join(', ')}: a branch cannot be stacked across repos, so ${r.to} needs none of ${r.from}'s code; ${fix}`,
@@ -769,13 +777,14 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
     });
   }
 
-  // A deploy or gate edge needs none of the blocker's code: the blocked card says so in its order notes, in the words next
-  // and start read ("Sale después de"), so the relation gates its merge and deploy instead of its start.
+  // A deploy, contract or gate edge needs none of the blocker's code: the blocked card says so in its order notes, in the words
+  // next and start read ("Sale después de", "Usa el contrato de"), so the relation gates its merge and deploy instead of its
+  // start; a contract also holds its start until the blocker's work exists to build against.
   for (const entry of harvest.edges ?? []) {
     if (entry.hold || entry.kind === 'code') continue;
     const [from, to] = [resolve(entry.from), resolve(entry.to)];
     if (from.startsWith('new:') || !onMap.has(to)) continue;
-    orders.set(to, [...(orders.get(to) ?? []), { card: from, es: `Sale después de ${from}: no necesita su código.` }]);
+    orders.set(to, [...(orders.get(to) ?? []), { card: from, es: orderNote(entry.kind, from) }]);
   }
 
   const writeStarted = new Set(harvest.writeStarted ?? []);

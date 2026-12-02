@@ -119,7 +119,7 @@ test('a reorder finding naming another card drafts a code edge from that card to
   assert.deepEqual(draftFromRecords(records, rejected).edges.map(e => [e.from, e.to]), [['ABC-8', 'ABC-2']]);
 });
 
-test('a pair whose records are in different repos is drafted as a deploy edge, never a code edge', () => {
+test('a pair whose records are in different repos is drafted as a contract or deploy edge, never a code edge', () => {
   const inRepo = (r, repos) => ({ ...r, size: { repos }, refs: { patches: [] } });
   const finding = card => ({ kind: 'reorder', text: `It calls ${card}'s route.`, ref: `linear:${card}` });
   const records = [
@@ -127,10 +127,13 @@ test('a pair whose records are in different repos is drafted as a deploy edge, n
     inRepo(record('ABC-62'), ['web-repo']),
     inRepo({ ...record('ABC-64'), findings: [finding('ABC-63')] }, ['app-repo']),
     { ...record('ABC-65'), findings: [finding('ABC-62')] },
+    inRepo({ ...record('ABC-66'), findings: [{ kind: 'reorder', text: 'Its migration must run after ABC-62\'s.', ref: 'linear:ABC-62' }] }, ['app-repo']),
   ];
+  // It uses the route ABC-62 adds: a contract. ABC-66 only has to run after it: a deploy edge.
   assert.deepEqual(draftFromRecords(records, HARVEST).edges, [
-    { from: 'ABC-62', to: 'ABC-63', kind: 'deploy', evidence: 'cross-repo: ABC-62 is in web-repo, ABC-63 in app-repo; reorder: ABC-63 f1 ("It calls ABC-62\'s route.")', draft: true },
+    { from: 'ABC-62', to: 'ABC-63', kind: 'contract', evidence: 'cross-repo: ABC-62 is in web-repo, ABC-63 in app-repo; reorder: ABC-63 f1 ("It calls ABC-62\'s route.")', draft: true },
     { from: 'ABC-62', to: 'ABC-65', kind: 'code', evidence: 'reorder: ABC-65 f1 ("It calls ABC-62\'s route.")', draft: true },
+    { from: 'ABC-62', to: 'ABC-66', kind: 'deploy', evidence: 'cross-repo: ABC-62 is in web-repo, ABC-66 in app-repo; reorder: ABC-66 f1 ("Its migration must run after ABC-62\'s.")', draft: true },
     { from: 'ABC-63', to: 'ABC-64', kind: 'code', evidence: 'reorder: ABC-64 f1 ("It calls ABC-63\'s route.")', draft: true },
   ]);
 });

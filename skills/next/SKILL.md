@@ -117,7 +117,17 @@ A `data-in-repo` warning means the records are still in the plugin repo's old
     CLI places a card in a repo by its title or `Repo:` line, its spike record,
     its PRs and its pushed branches; when either card's repo is unknown, or the
     two share one, the blocker stays a code dependency. A "Sale después de"
-    blocker, in any repo, never stacks or blocks;
+    blocker, in any repo, never stacks or blocks. Each `card` gate carries
+    `work`: where the blocker's work is, so the card can read it (`kind` `pr`
+    with its `url` and `draft`, `branch` for a pushed branch, `local` for a
+    local branch or worktree with its `path`; `local` also next to a PR or
+    pushed branch when a clone holds it; `read` lists the commands that show
+    its diff), or `null` when it has none. A `contract` gate (`contract: true`)
+    is a card gate whose card uses what the blocker adds: a route, a queue
+    message or an event, written "Usa el contrato de <CARD>" in its text. Its
+    `use` says to build against that work's interface and not invent it, and
+    `contractInCard: true` says the card writes the contract out itself
+    (a `Contrato:` line or a `## Contrato` heading);
   - `deferrable`, `size`, `estimate`, `critical`, `downstream`, `deadline` with
     `deadlineFrom` (`card` or `milestone`), `dueDate` and `milestoneTargetDate`.
 - `overdue[]`: every open card with an overdue deadline that is not free, with
@@ -126,8 +136,10 @@ A `data-in-repo` warning means the records are still in the plugin repo's old
   says started, no PR or branch found), `triage` (accept it into the backlog
   first), `assigned-other`, `blocked` (the open
   blockers, or a blocker branch to push), `waiting-reviews` (two or more blocker
-  PRs on separate branches: their reviews unblock it), `excluded` (Discovery or
-  "No lleva PR").
+  PRs on separate branches: their reviews unblock it), `contract-undefined` (it
+  uses the contract of a card with no PR, draft, branch or worktree yet, and
+  writes no `Contrato:` itself: that card goes first, or the contract is
+  written into this one), `excluded` (Discovery or "No lleva PR").
 - `held[]`: every open card that is not free, overdue or not, with `key`,
   `reason` and `detail` (the reasons above, plus `merged`: a merged PR, Linear
   not done yet). It is for boards that draw the whole map; this skill reports
@@ -171,7 +183,9 @@ Today is the JSON's `today`, the machine's local calendar date.
   `1109 lines · existing PR`, "existing PR" comes from the spike record's origin (the trial copied a real PR), not from GitHub;
   the CLI still decides whether the card is taken. Existing-PR cards have no
   tier and no tag. Never show effort or `timeBox`. Then `unverified`,
-  `checks` and `gates` (as "before merge or deploy: …"), when present.
+  `checks` and `gates` (as "before merge or deploy: …"), when present, each
+  card gate with where its work is (the PR URL, the branch, or the local path)
+  and a contract gate marked "uses its contract".
 - **The alternate**, one line: the card, its size (`size.label` when non-null, else the Linear `estimate` (rough size), else "no size"), its verdict tag as in the pick, and whether it is a
   different repo or only a different file zone.
 - **Overdue**: every `overdue[]` entry: key, title, the date (`dueDate` or
