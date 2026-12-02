@@ -182,6 +182,7 @@ function render({ read, analyzed: a, offMap, now, config, gh, git, listDir, defa
     criticalTies: a.criticalTies,
     free: result.free,
     overdue: result.overdue,
+    held: result.held,
     summary: { open: open.length, free: result.free.length },
     records: a.records.summary,
     warnings,

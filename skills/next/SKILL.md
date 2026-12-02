@@ -119,6 +119,10 @@ A `data-in-repo` warning means the records are still in the plugin repo's old
   blockers, or a blocker branch to push), `waiting-reviews` (two or more blocker
   PRs on separate branches: their reviews unblock it), `excluded` (Discovery or
   "No lleva PR").
+- `held[]`: every open card that is not free, overdue or not, with `key`,
+  `reason` and `detail` (the reasons above, plus `merged`: a merged PR, Linear
+  not done yet). It is for boards that draw the whole map; this skill reports
+  from `free[]` and `overdue[]` and never lists `held[]`.
 
 Never re-derive the order, the dates or what is started: the CLI decided them.
 Today is the JSON's `today`, the machine's local calendar date.

@@ -136,13 +136,17 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
 
   const free = [];
   const overdue = [];
+  // Every open card that is not free, with why: a board draws it, the skill reads only overdue.
+  const held = [];
   for (const c of cards) {
     if (c.rank == null) continue;
     const own = prs.byKey.get(c.key) ?? [];
-    if (own.some(isMerged)) continue;
+    const landed = own.find(isMerged);
+    if (landed) { held.push({ key: c.key, reason: 'merged', detail: `PR #${landed.number} merged in ${landed.github}` }); continue; }
     let dir = repoOf(c.key);
     const uncertain = [];
     const notFree = (reason, detail) => {
+      held.push({ key: c.key, reason, detail });
       if (c.deadline === 'overdue') {
         overdue.push({
           key: c.key, title: c.title, deadline: c.deadline, deadlineFrom: c.deadlineFrom, dueDate: c.dueDate,
@@ -197,5 +201,5 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
     });
   }
   free.sort((a, b) => a.rank - b.rank);
-  return { free, overdue, warnings };
+  return { free, overdue, held, warnings };
 }

@@ -80,6 +80,19 @@ test('a local worktree or a pushed branch with the id takes the card', () => {
   assert.match(out.overdue[0].detail, /\/src\/app-wt/);
 });
 
+test('held lists every open card that is not free, overdue or not, merged included', () => {
+  const out = run({
+    cards: [card('CRM-1'), card('CRM-2'), card('CRM-3'), card('CRM-4'), card('CRM-5'), done('CRM-6')],
+    edges: [blocks('CRM-5', 'CRM-4')],
+    prs: [['CRM-2', [pr(2, { isDraft: true })]], ['CRM-3', [merged(3)]]],
+    w: work({ local: [{ path: '/src/app-wt', branch: 'crm-1-wip', kind: 'worktree' }] }),
+  });
+  assert.deepEqual(freeKeys(out), ['CRM-5']);
+  assert.deepEqual(out.overdue, []);
+  assert.deepEqual(out.held.map(h => [h.key, h.reason]), [['CRM-1', 'started-local'], ['CRM-2', 'taken'], ['CRM-3', 'merged'], ['CRM-4', 'blocked']]);
+  assert.match(out.held[0].detail, /\/src\/app-wt/);
+});
+
 test('an attachment PR takes the card when the title lacks the tag', () => {
   const out = run({ cards: [card('CRM-1')], prs: [['CRM-1', [pr(40, { title: 'untagged', via: 'attachment' })]]] });
   assert.deepEqual(freeKeys(out), []);

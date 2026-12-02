@@ -26,7 +26,7 @@ const parsed = async (f, argv) => {
   assert.equal(r.code, 0, r.stderr);
   return { r, out: JSON.parse(r.stdout) };
 };
-const KEYS = ['critical', 'criticalTies', 'defaulted', 'fetched', 'free', 'overdue', 'project', 'records', 'schemaVersion', 'summary', 'today', 'viewer', 'warnings'];
+const KEYS = ['critical', 'criticalTies', 'defaulted', 'fetched', 'free', 'held', 'overdue', 'project', 'records', 'schemaVersion', 'summary', 'today', 'viewer', 'warnings'];
 const windows = (secret, size = 8) => Array.from({ length: secret.length - size + 1 }, (_, i) => secret.slice(i, i + size));
 const assertNoKey = r => {
   const all = `${r.stdout}\n${r.stderr}`;
