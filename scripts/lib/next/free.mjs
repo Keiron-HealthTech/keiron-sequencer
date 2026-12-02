@@ -1,5 +1,5 @@
 import { chainTop, classifyBlocker, decideBase, gateText, isMerged, isOpen } from '../start/base.mjs';
-import { cardRepos, carriesKey } from '../start/checkout.mjs';
+import { cardRepos, carriesKey, inOtherRepos, repoIdsOf } from '../start/checkout.mjs';
 import { startedBy } from './clones.mjs';
 import { markers, textEdges } from './text.mjs';
 
@@ -25,17 +25,33 @@ function reachable(adjacency, from, to) {
 }
 
 // Classifies every open card: free (startable now, with its base) or, when overdue, why it is not.
-// decisionGates: card -> the texts of its record's gate open decisions.
-export function classify({ cards, edges, critical = [], criticalTies = [], offMap, descriptions, viewer, prs, work, config, decisionGates = new Map() }) {
+// decisionGates: card -> the texts of its record's gate open decisions. records: card -> its live spike record.
+export function classify({ cards, edges, critical = [], criticalTies = [], offMap, descriptions, viewer, prs, work, config, decisionGates = new Map(), records = new Map() }) {
   const onMap = new Map(cards.map(c => [c.key, c]));
   const onPath = new Set([...critical, ...criticalTies]);
   const warnings = [];
   const describe = key => descriptions.get(key) ?? '';
+  // The title or Repo: line decides; with neither, a spike record that names exactly one configured repo does.
   const repoOf = key => {
     const c = onMap.get(key);
-    return cardRepos({ title: c?.title ?? '', description: describe(key) }, null, [], config).find(r => r.dir)?.dir ?? null;
+    const named = cardRepos({ title: c?.title ?? '', description: describe(key) }, null, [], config).find(r => r.dir)?.dir;
+    if (named) return named;
+    const record = records.get(key);
+    const recorded = new Set(cardRepos({}, record, record?.refs?.patches ?? [], config).map(r => r.dir).filter(Boolean));
+    return recorded.size === 1 ? [...recorded][0] : null;
   };
   const githubOf = dir => (dir ? config.repos[dir]?.github ?? null : null);
+  const repoIds = new Map();
+  const reposOf = key => {
+    if (!repoIds.has(key)) {
+      const branchRepos = [...work.repos].filter(([, r]) => Object.keys(r.heads).some(n => carriesKey(n, key))).map(([d]) => d);
+      repoIds.set(key, repoIdsOf({
+        title: onMap.get(key)?.title ?? offMap.get(key)?.title ?? '', description: describe(key),
+        record: records.get(key) ?? null, prs: prs.byKey.get(key) ?? [], branchRepos,
+      }, config));
+    }
+    return repoIds.get(key);
+  };
 
   const adjacency = new Map();
   const link = (from, to) => adjacency.set(from, [...(adjacency.get(from) ?? []), to]);
@@ -103,17 +119,20 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
     return { branches, elsewhere };
   }
 
-  // A card the card only ships after is a gate until it is merged or done: never a blocker, so the card starts from the default.
-  function gatesOf(c) {
+  // A card the card only ships after, or a blocker whose work is all in other repos, is a gate until it is merged or done:
+  // never a blocker, so the card starts from the default.
+  function gatesOf(c, otherRepo) {
     const done = key => (prs.byKey.get(key) ?? []).some(isMerged)
       || [onMap.get(key)?.statusType, offMap.get(key)?.state?.type].includes('completed');
+    const cardsAfter = [...new Set([...markers(describe(c.key)).after, ...otherRepo])];
     return [
-      ...markers(describe(c.key)).after.filter(key => key !== c.key && !done(key)).map(key => ({ kind: 'card', card: key, text: gateText(key) })),
+      ...cardsAfter.filter(key => key !== c.key && !done(key)).map(key => ({ kind: 'card', card: key, text: gateText(key) })),
       ...(decisionGates.get(c.key) ?? []).map(text => ({ kind: 'decision', text })),
     ];
   }
 
-  function blockersOf(c, cardDir, uncertain) {
+  // otherRepo collects the blockers whose work is all in other repos than the card's: gates, not blockers.
+  function blockersOf(c, cardDir, uncertain, otherRepo) {
     const out = [];
     const after = new Set(markers(describe(c.key)).after);
     for (const key of blockerKeys(c).filter(k => !after.has(k))) {
@@ -128,6 +147,7 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
       if (state?.type === 'completed') continue;
       const blockerDir = mapCard ? repoOf(key) : null;
       for (const failure of [ghFailure(mapCard ? blockerDir : null), cardFailure(key)]) if (failure) uncertain.push(`${key}: ${failure}`);
+      if (inOtherRepos(reposOf(c.key), reposOf(key))) { otherRepo.push(key); continue; }
       const { branches, elsewhere } = branchesOf(key, c.key, cardDir);
       out.push({ key, linearState: state, prs: prs.byKey.get(key) ?? [], branches, elsewhere, textOnly: textOnly.some(e => e.from === key && e.to === c.key) });
     }
@@ -158,7 +178,8 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
     if (definite) { notFree(definite.reason, definite.detail); continue; }
     for (const failure of [ghFailure(dir), gitFailure(dir), cardFailure(c.key)]) if (failure) uncertain.push(failure);
 
-    const blockers = blockersOf(c, dir, uncertain);
+    const otherRepo = [];
+    const blockers = blockersOf(c, dir, uncertain, otherRepo);
     const stranded = blockers.find(b => !b.prs.length && !b.branches.length && b.elsewhere);
     if (stranded && !uncertain.length) {
       notFree('blocked', `${stranded.key}: branch ${stranded.elsewhere.branch} is only in ${stranded.elsewhere.path}: push it`);
@@ -183,7 +204,7 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
       notFree(waiting ? 'waiting-reviews' : 'blocked', detail);
       continue;
     }
-    if (!settings) warnings.push({ key: c.key, kind: 'repo-unknown', message: `${c.key}: no configured repo in its title or Repo: line; start decides from the checkout it runs in` });
+    if (!settings) warnings.push({ key: c.key, kind: 'repo-unknown', message: `${c.key}: no configured repo in its title or Repo: line, and no spike record naming one; start decides from the checkout it runs in` });
     if (unknown) uncertain.push(UNFETCHED);
     const settled = settings && !uncertain.length && (base.kind === 'default' || base.kind === 'stack');
     free.push({
@@ -196,7 +217,7 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
       base: settled ? { kind: base.kind, ref: base.ref, pr: base.pr, costs: base.costs } : null,
       textBlockers: blockers.filter(b => b.textOnly).map(b => b.key),
       checks: markers(describe(c.key)).qaLive.map(k => `${k} must be live in QA`),
-      gates: gatesOf(c),
+      gates: gatesOf(c, otherRepo),
       unverified: uncertain.length ? uncertain.join('; ') : null,
     });
   }

@@ -161,3 +161,27 @@ test('with no spike config, only the Linear states decide, and the plan warns th
   assert.deepEqual(p.ops.map(op => op.id), ['notes:CRM-2', 'notes:CRM-3', 'notes:CRM-4']);
   assert.ok(p.warnings.some(w => w.kind === 'github-unread'), JSON.stringify(p.warnings));
 });
+
+test('the plan places each card by its record, title and PRs, and refuses a code edge across repos', async () => {
+  const dir = home();
+  const web = { ...CONFIG.repos.app, name: 'web-repo', github: 'acme/web', checkout: '/src/web' };
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...CONFIG, repos: { ...CONFIG.repos, web }, projects: { [SLUG]: { repos: ['app', 'web'] } } }));
+  // CRM-3 has no record: only its PR in acme/web places it. CRM-4 has no repo anywhere, so its edge is not checked.
+  rmSync(join(dir, SLUG, 'CRM-3.json'));
+  rmSync(join(dir, SLUG, 'CRM-4.json'));
+  const webPr = { ...PR, number: 12, headRefName: 'user/crm-3-x', title: '[CRM-3] x', url: 'https://github.com/acme/web/pull/12' };
+  const gh = fakeGitHub(argv => (argv[1] === 'list' ? JSON.stringify(argv.includes('acme/web') ? [webPr] : []) : undefined));
+  const git = fakeGit({ 'ls-remote': '' });
+  const planWith = kind => {
+    writeFileSync(join(dir, SLUG, 'harvest', 'harvest.json'), JSON.stringify({
+      schemaVersion: 1, project: { slug: SLUG },
+      edges: [{ from: 'CRM-3', to: 'CRM-2', kind, evidence: 'CRM-2 calls its route' }, { from: 'CRM-4', to: 'CRM-2', kind: 'code', evidence: 'x' }],
+    }));
+    return run(['plan', SLUG], { env: { LINEAR_API_KEY: KEY }, keyFile: join(dir, 'none'), now: () => new Date(), fetchImpl: linear().fetchImpl, dataDir: dir, gh: gh.run, git: git.run });
+  };
+  const refused = await planWith('code');
+  assert.equal(refused.code, 4, refused.stderr);
+  assert.deepEqual(JSON.parse(refused.stdout).refusals.map(x => [x.kind, x.from, x.to, x.repos]), [['cross-repo-code', 'CRM-3', 'CRM-2', { from: ['web'], to: ['app'] }]]);
+  const deploy = await planWith('deploy');
+  assert.equal(deploy.code, 0, deploy.stderr);
+});

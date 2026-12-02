@@ -12,7 +12,7 @@ import { runChain } from '../spike/run-base.mjs';
 import { markers } from '../next/text.mjs';
 import { chainTop, classifyBlocker, decideBase, gateText } from './base.mjs';
 import { buildBrief, decisionGates, recordNote, resolvePatches } from './brief.mjs';
-import { cardRepos, carriesKey, currentCheckout, findResume, givenBranch, mapRepo, prsFor, refContains, remoteHeads, renamesFor, repoMatch, uniquePrs } from './checkout.mjs';
+import { cardRepos, carriesKey, currentCheckout, findResume, givenBranch, inOtherRepos, mapRepo, prsFor, refContains, remoteHeads, renamesFor, repoIdsOf, repoMatch, uniquePrs } from './checkout.mjs';
 import { branchNameFor, startSettings } from './config.mjs';
 import { routeFor, verdictFor } from './route.mjs';
 import { notComputed as staleNotComputed, staleness, stalenessFiles } from './staleness.mjs';
@@ -105,13 +105,43 @@ async function gatherBlockers(cardKey, analyzed, flags, { key, fetchImpl, descri
       warnings.push(`--blocker ${k}: ${closedAs} in Linear, ignored`);
       continue;
     }
-    blockers.push({ key: k, title: issue.title, source, linearState: issue.state, attachments: issue.attachments });
+    blockers.push({ key: k, title: issue.title, description: issue.description ?? '', source, linearState: issue.state, attachments: issue.attachments });
   }
   const known = new Set([...listed.keys()]);
   for (const [flag, keys] of [['--blocker-pr', flags.blockerPrs.map(p => p.key)], ['--blocker-branch', flags.blockerBranches.map(b => b.key)], ['--skip-blocker', flags.skip]]) {
     for (const k of new Set(keys)) if (!known.has(k)) warnings.push(`${flag} ${k}: not a blocker of ${cardKey}, ignored`);
   }
   return { blockers, skippedBlockers, gates };
+}
+
+// A blocker whose work is all in other repos than the card's cannot be stacked on: like a card it ships after, it is a gate on
+// merging and deploying until it is done. A blocker the user names (--blocker, --blocker-pr, --blocker-branch) stays one, and an
+// unknown repo changes nothing.
+function otherRepoGates(blockers, { issue, record, live, config, named, branchReposOf }) {
+  const cardIds = repoIdsOf({ title: issue.title, description: issue.description, record }, config);
+  const recordOf = key => live.find(r => r.card === key) ?? null;
+  const open = blockers.filter(b => !named.includes(b.key) && b.status !== 'merged' && !['completed', 'canceled'].includes(b.linearState?.type));
+  if (!open.length || !cardIds.size) return [];
+  const branchRepos = branchReposOf(open.map(b => b.key));
+  return open
+    .filter(b => inOtherRepos(cardIds, repoIdsOf({ title: b.title, description: b.description, record: recordOf(b.key), prs: b.prs, branchRepos: branchRepos.get(b.key) }, config)))
+    .map(b => ({ kind: 'card', card: b.key, text: gateText(b.key), state: b.linearState }));
+}
+
+// key -> the project's repos holding a pushed branch with that key, read as next reads them; a repo whose branches cannot be
+// read places nothing, with a warning.
+function pushedBranchRepos(keys, { git, config, slug, current, heads }, warnings) {
+  const byDir = new Map(current ? [[current, heads]] : []);
+  for (const dir of allowedRepos(config, slug)) {
+    const repo = config.repos[dir];
+    if (byDir.has(dir) || !repo?.checkout) continue;
+    try {
+      byDir.set(dir, remoteHeads(git, { cwd: repo.checkout, remote: repo.remote }));
+    } catch (e) {
+      warnings.push(`${repo.name ?? dir}: its pushed branches could not be read, so they place no blocker in a repo: ${e.message}`);
+    }
+  }
+  return new Map(keys.map(key => [key, [...byDir].filter(([, h]) => Object.keys(h).some(n => carriesKey(n, key))).map(([dir]) => dir)]));
 }
 
 // Branches found by a blocker's id: pushed ones, then ones only in this checkout; never one that carries the card's own id.
@@ -263,6 +293,11 @@ export async function buildPlan(cardKey, { key, fetchImpl, git, gh, home, dataDi
         const { status, pr, warning, branch: base } = classifyBlocker(b, ctx);
         return { ...b, status, warning, pr, branch: base };
       });
+    const named = [...flags.blockers, ...flags.blockerBranches.map(x => x.key), ...flags.blockerPrs.map(x => x.key)];
+    const branchReposOf = keys => pushedBranchRepos(keys, { git, config, slug, current: checkout.repoDir, heads }, warnings);
+    const moved = otherRepoGates(blockers, { issue, record, live, config, named, branchReposOf });
+    blockers = blockers.filter(b => !moved.some(g => g.card === b.key));
+    cardGates = [...cardGates, ...moved];
     resume = findResume(gh, {
       github: settings.github, cardKey, branchName: branch.name, attachments: issue.attachments, checkout, heads, known: knownRepos(config),
     });
@@ -296,7 +331,7 @@ export async function buildPlan(cardKey, { key, fetchImpl, git, gh, home, dataDi
     },
     checkout: checkoutView(checkout, settings),
     siblings,
-    blockers: blockers.map(({ pr, lookupFailed, ...b }) => b),
+    blockers: blockers.map(({ pr, lookupFailed, description: _, ...b }) => b),
     skippedBlockers,
     gates: [...cardGates, ...decisionGates(record)],
     base,

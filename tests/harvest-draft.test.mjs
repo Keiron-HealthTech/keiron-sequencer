@@ -118,3 +118,19 @@ test('a reorder finding naming another card drafts a code edge from that card to
   const rejected = { ...HARVEST, rejected: [{ from: 'ABC-3', to: 'ABC-7', reason: 'no code' }] };
   assert.deepEqual(draftFromRecords(records, rejected).edges.map(e => [e.from, e.to]), [['ABC-8', 'ABC-2']]);
 });
+
+test('a pair whose records are in different repos is drafted as a deploy edge, never a code edge', () => {
+  const inRepo = (r, repos) => ({ ...r, size: { repos }, refs: { patches: [] } });
+  const finding = card => ({ kind: 'reorder', text: `It calls ${card}'s route.`, ref: `linear:${card}` });
+  const records = [
+    inRepo({ ...record('ABC-63'), findings: [finding('ABC-62')] }, ['app-repo']),
+    inRepo(record('ABC-62'), ['web-repo']),
+    inRepo({ ...record('ABC-64'), findings: [finding('ABC-63')] }, ['app-repo']),
+    { ...record('ABC-65'), findings: [finding('ABC-62')] },
+  ];
+  assert.deepEqual(draftFromRecords(records, HARVEST).edges, [
+    { from: 'ABC-62', to: 'ABC-63', kind: 'deploy', evidence: 'cross-repo: ABC-62 is in web-repo, ABC-63 in app-repo; reorder: ABC-63 f1 ("It calls ABC-62\'s route.")', draft: true },
+    { from: 'ABC-62', to: 'ABC-65', kind: 'code', evidence: 'reorder: ABC-65 f1 ("It calls ABC-62\'s route.")', draft: true },
+    { from: 'ABC-63', to: 'ABC-64', kind: 'code', evidence: 'reorder: ABC-64 f1 ("It calls ABC-63\'s route.")', draft: true },
+  ]);
+});

@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { PR_LIST_FIELDS } from './respike/built.mjs';
+import { isLive } from './records.mjs';
 import { allowedRepos, configPath, loadConfig } from './spike/config.mjs';
 import { isMerged, isOpen } from './start/base.mjs';
-import { carriesKey, titleTag } from './start/checkout.mjs';
+import { carriesKey, repoIdsOf, titleTag } from './start/checkout.mjs';
 
 // A card has started once Linear moves it past Backlog, Todo or Triage, a PR carrying its key is open or merged, or a branch
 // carrying its key is pushed: the signals next and respike read too. Harvest writes no notes or description on a started
@@ -63,5 +64,22 @@ export function startedCards(raw, github) {
     if (head) { out.set(key, `branch ${head.name} pushed to ${head.repo}`); continue; }
     if (github.failures.length) out.set(key, `GitHub could not be read: ${github.failures.join('; ')}`);
   }
+  return out;
+}
+
+// card (or new:<key>) -> the repos its work is in, from the same sources next reads: its title or Repo: line, its spike
+// record, its PRs and its pushed branches; a new card from its repo field. An empty set is an unknown repo.
+export function repoIdsByCard({ raw, descriptions = new Map(), outside = new Map(), records = [], github = null, newCards = [] }) {
+  const config = github?.config ?? null;
+  const out = new Map();
+  const add = (key, { title, description }) => out.set(key, repoIdsOf({
+    title, description,
+    record: records.find(r => isLive(r) && r.card === key) ?? null,
+    prs: (github?.prs ?? []).filter(p => titleTag(key).test(String(p.title ?? '')) && (isOpen(p) || isMerged(p))),
+    branchRepos: (github?.heads ?? []).filter(h => carriesKey(h.name, key)).map(h => h.repo),
+  }, config ?? undefined));
+  for (const issue of raw.issues ?? []) add(issue.identifier, { title: issue.title, description: descriptions.get(issue.identifier)?.description ?? '' });
+  for (const [key, card] of outside) add(key, { title: card.title, description: card.description });
+  for (const c of newCards) if (c.repo) out.set(`new:${c.key}`, repoIdsOf({ description: `Repo: ${c.repo}` }, config ?? undefined));
   return out;
 }

@@ -97,6 +97,25 @@ export function cardRepos(card, record, patches, config) {
   return out;
 }
 
+const NO_REPOS = { repos: {} };
+
+// Every repo a card's work is in: its title or Repo: line, its spike record, its PRs and the repos holding a pushed branch
+// with its key. With a config, only a configured repo counts, so a name it cannot place leaves the card's repo unknown.
+export function repoIdsOf({ title = '', description = '', record = null, prs = [], branchRepos = [] }, config = NO_REPOS) {
+  const configured = Object.keys(config?.repos ?? {}).length > 0;
+  const idOf = found => found.dir ?? (configured ? null : String(found.name).toLowerCase());
+  const ids = cardRepos({ title, description }, record, record?.refs?.patches ?? [], config ?? NO_REPOS).map(idOf);
+  for (const p of prs) ids.push(p.repoDir ?? (p.github ? mapGithub(config, p.github) : null));
+  for (const name of branchRepos) ids.push(idOf(mapRepo(config ?? NO_REPOS, name) ?? { dir: null, name }));
+  return new Set(ids.filter(Boolean));
+}
+
+const mapGithub = (config, github) => Object.keys(config?.repos ?? {}).find(d => sameName(config.repos[d].github ?? '', github)) ?? null;
+
+// A blocker whose work is all in other repos than the card's cannot be stacked on: the card builds without it and only
+// merges and deploys after it. An unknown repo on either side says nothing.
+export const inOtherRepos = (card, blocker) => card.size > 0 && blocker.size > 0 && ![...card].some(id => blocker.has(id));
+
 export function repoMatch(repos, current) {
   if (!repos.length) {
     return { repos: [{ ...current, source: 'assumed' }], wrongRepo: null, warning: `the card names no repo; assuming ${current.name}, the current checkout` };

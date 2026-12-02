@@ -11,7 +11,7 @@ import {
 import {
   fetchDescriptions, fetchProject, fetchProjectMap, parseProjectRef, readLinearKey, redact,
 } from './lib/linear-fetch.mjs';
-import { readGithub, startedCards } from './lib/harvest-started.mjs';
+import { readGithub, repoIdsByCard, startedCards } from './lib/harvest-started.mjs';
 import { readRecords } from './lib/records.mjs';
 import { ghRunner, gitRunner } from './lib/spike/exec.mjs';
 import { dataDirFor } from './lib/spike/home.mjs';
@@ -158,7 +158,8 @@ async function writePlan(parsed, key, { fetchImpl, now, dataDir, home, gh, git }
   const github = readGithub({ gh, git, home, slug: raw.project.slug });
   const started = startedCards(raw, github);
   const extraWarnings = github.unread ? [{ kind: 'github-unread', message: github.unread }] : [];
-  const r = computePlan({ harvest: input.harvest, records, notes: input.notes, raw, descriptions, outside, started, extraWarnings });
+  const repos = repoIdsByCard({ raw, descriptions, outside, records, github, newCards: input.harvest.newCards ?? [] });
+  const r = computePlan({ harvest: input.harvest, records, notes: input.notes, raw, descriptions, outside, started, repos, extraWarnings });
   if (!r.plan) return refuse(files, raw.project, r.refusals, r.warnings);
   const p = r.plan;
   const approveCommand = `node ${tilde(SCRIPT)} apply ${parsed.ref} --plan ${files.plan} --approve ${p.hash.slice(0, 12)}`;

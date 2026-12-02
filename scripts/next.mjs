@@ -112,7 +112,7 @@ function spikeRecords(raw, { dataDir, repoDataDir }) {
   const moved = dataInRepoWarning({ dataDir, repoDataDir, slug: raw.project.slug, display: dir });
   if (moved) warnings.push(moved);
   const gates = new Map(live.map(r => [r.card, (r.openDecisions ?? []).filter(d => d?.impact === 'gate').map(d => d.text)]).filter(([, texts]) => texts.length));
-  return { sizes: sizesFor(live), gates, summary: { dir, count: live.length, invalid: invalid.length }, warnings };
+  return { sizes: sizesFor(live), gates, byCard: new Map(live.map(r => [r.card, r])), summary: { dir, count: live.length, invalid: invalid.length }, warnings };
 }
 
 function analyze({ raw, descriptions }, data) {
@@ -169,6 +169,7 @@ function render({ read, analyzed: a, offMap, now, config, gh, git, listDir, defa
   const work = localWork(git, { config, repoDirs, ...(listDir ? { listDir } : {}) });
   const result = classify({
     cards, edges: a.edges, critical: a.critical, criticalTies: a.criticalTies, offMap, descriptions, viewer, prs, work, config, decisionGates: a.records.gates,
+    records: a.records.byCard,
   });
   const warnings = [...raw.warnings, ...boardWarnings(a), ...a.records.warnings, ...result.warnings];
   const out = {

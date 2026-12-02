@@ -3,6 +3,7 @@ import { backwardMessage, buildCardMap, cycles, impliedChain, impliedEdges, isBa
 import { COMBINE_FIXUP } from './record.mjs';
 import { isLive } from './records.mjs';
 import { markers } from './next/text.mjs';
+import { inOtherRepos, repoIdsOf } from './start/checkout.mjs';
 import { TLDS } from './tlds.mjs';
 
 export const HARVEST_SCHEMA = 1;
@@ -201,9 +202,15 @@ export function draftFromRecords(records, harvest) {
     ...(d.patches.size ? [`fixup: ${[...d.patches].sort(([a], [b]) => compare(a, b)).map(shown).join(', ')}`] : []),
     ...(d.reorders.length ? [`reorder: ${d.reorders.join(', ')}`] : []),
   ].join('; ');
-  const edges = [...found.entries()].sort(([a], [b]) => compare(a, b)).map(([, d]) => ({
-    from: d.from, to: d.to, kind: 'code', evidence: evidenceOf(d), draft: true,
-  }));
+  // Cards in different repos never share code a branch could stack on, so their pair is drafted as a deploy edge.
+  const reposOf = new Map(records.filter(isLive).map(r => [r.card, repoIdsOf({ record: r })]));
+  const named = ids => [...ids].sort().join(', ');
+  const edges = [...found.entries()].sort(([a], [b]) => compare(a, b)).map(([, d]) => {
+    const [from, to] = [reposOf.get(d.from) ?? new Set(), reposOf.get(d.to) ?? new Set()];
+    if (!inOtherRepos(from, to)) return { from: d.from, to: d.to, kind: 'code', evidence: evidenceOf(d), draft: true };
+    const evidence = `cross-repo: ${d.from} is in ${named(from)}, ${d.to} in ${named(to)}; ${evidenceOf(d)}`;
+    return { from: d.from, to: d.to, kind: 'deploy', evidence, draft: true };
+  });
   const split = new Set((harvest?.splits ?? []).map(x => pairId(x.parent, x.new)));
   const splits = records
     .filter(r => r.alias?.splitFrom && !split.has(pairId(r.alias.splitFrom, r.card)))
@@ -556,7 +563,8 @@ function lineChange(before, after) {
 // started: card -> why it counts as started (its Linear state, a PR, a pushed branch). A started card gets no notes or
 // description op unless harvest.writeStarted names it; the review lists what would have changed. extraWarnings come from
 // the CLI's own reads.
-export function computePlan({ harvest, records = [], notes = null, raw, descriptions = new Map(), outside = new Map(), started = new Map(), extraWarnings = [] }) {
+// repos: card or new:<key> -> the repos its work is in; a card missing from it, or with none, is in an unknown repo.
+export function computePlan({ harvest, records = [], notes = null, raw, descriptions = new Map(), outside = new Map(), started = new Map(), repos = new Map(), extraWarnings = [] }) {
   const live = liveIndex(raw, descriptions);
   const { cards } = buildCardMap(raw);
   const onMap = new Set(cards.map(c => c.key));
@@ -573,6 +581,7 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
   const resolve = ref => (ref.startsWith('new:') ? live.markers.get(ref.slice(4)) ?? ref : ref);
   const resolvedPair = entry => pairId(resolve(entry.from), resolve(entry.to));
   const outsideUsed = new Set();
+  const reposAt = (key, ref = key) => [repos.get(key), repos.get(ref)].find(found => found?.size) ?? new Set();
 
   const end = (key, where) => {
     if (key.startsWith('new:')) {
@@ -619,6 +628,17 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
     const r = relation(entry, where);
     if (!r) continue;
     const edge = { from: r.from, to: r.to, kind: entry.kind, evidence: entry.evidence };
+    const [fromRepos, toRepos] = [reposAt(r.from, entry.from), reposAt(r.to, entry.to)];
+    if (entry.kind === 'code' && inOtherRepos(fromRepos, toRepos)) {
+      const fix = where.startsWith('newCards')
+        ? `move it from blocks to edges as {"from": "${entry.from}", "to": "${entry.to}", "kind": "deploy"}`
+        : 'make it kind deploy (it ships after the blocker) or gate';
+      refusals.push({
+        kind: 'cross-repo-code', from: r.from, to: r.to, repos: { from: [...fromRepos].sort(), to: [...toRepos].sort() },
+        message: `${where}: ${r.from} is in ${[...fromRepos].sort().join(', ')} and ${r.to} in ${[...toRepos].sort().join(', ')}: a branch cannot be stacked across repos, so ${r.to} needs none of ${r.from}'s code; ${fix}`,
+      });
+      continue;
+    }
     const [fromCard, toCard] = [cardBy.get(r.from), cardBy.get(r.to)];
     if (!live.blocks.has(r.id) && isBackward(fromCard, toCard)) {
       refusals.push({
@@ -851,9 +871,14 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
     });
   }
 
-  // A deploy or gate edge: listed so in edges, or a live relation whose blocked card says it only ships after the blocker.
+  // A deploy or gate edge: listed so in edges, a live relation whose blocked card says it only ships after the blocker, or a
+  // live relation between cards in different repos, which next reads as a gate too.
   const nonCode = new Set((harvest.edges ?? []).filter(entry => !entry.hold && entry.kind !== `code`).map(resolvedPair));
   for (const [card, d] of live.descriptions) for (const from of markers(d.description ?? ``).after) nonCode.add(pairId(from, card));
+  for (const id of live.blocks.keys()) {
+    const [from, to] = id.split('>');
+    if (inOtherRepos(reposAt(from), reposAt(to))) nonCode.add(id);
+  }
   const graph = postStateCheck(cards, live, ops, outsideUsed, nonCode);
   ops.push(...graph.removals);
   refusals.push(...graph.refusals);

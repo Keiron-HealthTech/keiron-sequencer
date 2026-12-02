@@ -261,3 +261,16 @@ test('a note from the local scan is a warning and taints no card', () => {
   assert.equal(out.free[0].unverified, null);
   assert.ok(out.warnings.some(x => x.kind === 'github-only'));
 });
+
+test('a card with no repo in its title takes it from a spike record naming one repo; a record naming two leaves it unknown', () => {
+  const recordOf = (key, repos) => [key, { card: key, size: { repos }, refs: { patches: [] } }];
+  const cards = [card('CRM-1', { title: 'Card CRM-1' }), card('CRM-2', { title: 'Card CRM-2' }), card('CRM-3', { title: 'Card CRM-3' })];
+  const out = classify({
+    cards, edges: [], offMap: new Map(), descriptions: new Map(), viewer: { id: 'me', name: 'Me' },
+    prs: { byKey: new Map(), failed: new Map(), failedFor: new Map() }, work: work(), config: CONFIG,
+    records: new Map([recordOf('CRM-1', ['web-repo']), recordOf('CRM-2', ['app-repo', 'web-repo'])]),
+  });
+  assert.deepEqual(out.free.map(f => [f.key, f.repo, f.base?.kind ?? null]), [['CRM-1', 'web-repo', 'default'], ['CRM-2', null, null], ['CRM-3', null, null]]);
+  assert.deepEqual(out.warnings.filter(w => w.kind === 'repo-unknown').map(w => w.key), ['CRM-2', 'CRM-3']);
+  assert.match(out.warnings.find(w => w.key === 'CRM-3').message, /no spike record naming one/);
+});

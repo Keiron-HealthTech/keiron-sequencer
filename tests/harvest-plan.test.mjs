@@ -503,3 +503,53 @@ test('an order note and a new description text are written unlinked too', () => 
   for (const card of ['CRM-1', 'CRM-3']) assert.match(after[card], /lee request\.user\\\.id\./);
   assert.match(after['CRM-2'], /^Nuevo texto: usa `dealEvent`\.`deal`\.$/m);
 });
+
+// ---------- a code edge stays in one repo ----------
+
+const inRepos = (...entries) => ({ repos: new Map(entries.map(([key, ids]) => [key, new Set(ids)])) });
+
+test('a code edge between cards in different repos is refused as cross-repo-code, naming both repos and the fix', () => {
+  const repos = inRepos(['CRM-1', ['web-repo']], ['CRM-2', ['app-repo']], ['CRM-3', ['app-repo']]);
+  const r = plan({ edges: [e('CRM-1', 'CRM-2'), e('CRM-2', 'CRM-3')] }, world(['CRM-1', 'CRM-2', 'CRM-3']), repos);
+  assert.equal(r.plan, null);
+  assert.deepEqual(r.refusals.map(x => [x.kind, x.from, x.to, x.repos]), [['cross-repo-code', 'CRM-1', 'CRM-2', { from: ['web-repo'], to: ['app-repo'] }]]);
+  assert.match(messages(r)[0], /^edges\[0\]: CRM-1 is in web-repo and CRM-2 in app-repo: .*make it kind deploy \(it ships after the blocker\) or gate$/);
+});
+
+test('a live code edge across repos is refused too: switching it to deploy is what writes its line', () => {
+  const r = plan({ edges: [e('CRM-1', 'CRM-2')] }, world(['CRM-1', 'CRM-2'], [['CRM-1', 'CRM-2']]), inRepos(['CRM-1', ['web-repo']], ['CRM-2', ['app-repo']]));
+  assert.deepEqual(r.refusals.map(x => x.kind), ['cross-repo-code']);
+});
+
+test('a deploy or gate edge across repos is accepted', () => {
+  const repos = inRepos(['CRM-1', ['web-repo']], ['CRM-2', ['app-repo']]);
+  for (const kind of ['deploy', 'gate']) {
+    const r = plan({ edges: [e('CRM-1', 'CRM-2', { kind })] }, world(['CRM-1', 'CRM-2']), repos);
+    assert.deepEqual(r.refusals, [], kind);
+    assert.deepEqual(r.plan.ops.filter(op => op.type === 'relation.create'), [created('CRM-1', 'CRM-2', { kind })], kind);
+  }
+});
+
+test('a code edge is not checked when either repo is unknown, and passes when the cards share a repo', () => {
+  const w = world(['CRM-1', 'CRM-2']);
+  for (const repos of [inRepos(['CRM-1', ['web-repo']]), inRepos(['CRM-1', ['web-repo']], ['CRM-2', []]), inRepos(['CRM-1', ['web-repo', 'app-repo']], ['CRM-2', ['app-repo']]), {}]) {
+    assert.deepEqual(plan({ edges: [e('CRM-1', 'CRM-2')] }, w, repos).refusals, [], JSON.stringify([...(repos.repos ?? [])]));
+  }
+});
+
+test('a new card blocking a card in another repo is refused with the edges entry that replaces its blocks', () => {
+  const r = plan({ newCards: [CARD] }, world(['CRM-1', 'CRM-2']), inRepos(['new:roles-users', ['example-auth']], ['CRM-2', ['app-repo']]));
+  assert.deepEqual(r.refusals.map(x => [x.kind, x.from, x.to]), [['cross-repo-code', 'new:roles-users', 'CRM-2']]);
+  assert.match(messages(r)[0], /move it from blocks to edges as \{"from": "new:roles-users", "to": "CRM-2", "kind": "deploy"\}$/);
+});
+
+test('a live relation across repos counts as a gate when the plan looks for live code edges its adds make redundant', () => {
+  // CRM-1 and CRM-4 are in app; CRM-2 and CRM-3 in web. Live: 1>2 and 3>4 cross repos, 1>4 a code edge in app. Adding 2>3
+  // implies 1>4 only through the two cross-repo relations, so 1>4 stays: removing it would turn a code need into a gate.
+  const w = world(['CRM-1', 'CRM-2', 'CRM-3', 'CRM-4'], [['CRM-1', 'CRM-2'], ['CRM-3', 'CRM-4'], ['CRM-1', 'CRM-4']]);
+  const repos = inRepos(['CRM-1', ['app']], ['CRM-2', ['web']], ['CRM-3', ['web']], ['CRM-4', ['app']]);
+  const r = plan({ edges: [e('CRM-2', 'CRM-3')] }, w, repos);
+  assert.deepEqual(r.refusals, []);
+  assert.deepEqual(r.plan.ops.map(op => op.id), ['rel+:CRM-2>CRM-3']);
+  assert.deepEqual(plan({ edges: [e('CRM-2', 'CRM-3')] }, w).plan.ops.map(op => op.id), ['rel+:CRM-2>CRM-3', 'rel-:CRM-1>CRM-4']);
+});

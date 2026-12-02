@@ -96,6 +96,9 @@ A `data-in-repo` warning means the records are still in the plugin repo's old
   card's id, pushed or in any local clone), assigned to someone else, labelled
   Discovery or marked "No lleva PR", or blocked (Linear blocks, blockers in other
   projects, and dependencies written in card text). Each card carries:
+  - `repo`: the card's repo, from its title or `Repo:` line, else from a spike
+    record that names exactly one repo; `null` (with a `repo-unknown`
+    warning) when neither names one, and start then decides from its checkout;
   - `base`: `default` (the repo's default branch), `stack` (on a blocker's PR or
     branch, with its `costs`), or `null` when the CLI could not decide it here;
   - `unverified`: why a read failed or a stack could not be decided; null when
@@ -105,10 +108,16 @@ A `data-in-repo` warning means the records are still in the plugin repo's old
     in QA;
   - `gates`: what must clear before the card merges or deploys, never before it
     starts: `card` gates (a blocker the card only ships after, written
-    "Sale después de <CARD>" in its text, until that card is merged or done)
-    and `decision` gates (open decisions of its record tagged `gate`). Only a
-    plain blocks relation is a code dependency that stacks or blocks: a
-    "Sale después de" blocker, in any repo, never does;
+    "Sale después de <CARD>" in its text, or a blocker whose work is all in
+    other repos than the card's, until that card is merged or done) and
+    `decision` gates (open decisions of its record tagged `gate`). Only a plain
+    blocks relation between cards in one repo is a code dependency that stacks
+    or blocks: a branch cannot be stacked across repos, so a blocker in another
+    repo is a gate, and the card starts from its own repo's default branch. The
+    CLI places a card in a repo by its title or `Repo:` line, its spike record,
+    its PRs and its pushed branches; when either card's repo is unknown, or the
+    two share one, the blocker stays a code dependency. A "Sale después de"
+    blocker, in any repo, never stacks or blocks;
   - `deferrable`, `size`, `estimate`, `critical`, `downstream`, `deadline` with
     `deadlineFrom` (`card` or `milestone`), `dueDate` and `milestoneTargetDate`.
 - `overdue[]`: every open card with an overdue deadline that is not free, with

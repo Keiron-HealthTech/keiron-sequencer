@@ -41,7 +41,9 @@ plan and, only on the user's command, writes it.
 only (no network, no key) and prints draft `code` edges from fixups and from
 `reorder` findings that name a card in their `ref` (`linear:<CARD>`: the
 spike used that card's code with no edit of its lines, so no fixup shows it),
-and draft splits from `alias.splitFrom`. Every draft carries `"draft": true`. Pairs
+and draft splits from `alias.splitFrom`. A pair whose records name different
+repos is drafted as a `deploy` edge instead, its `evidence` starting with
+`cross-repo:`: neither card can stack on the other's branch. Every draft carries `"draft": true`. Pairs
 already in `edges`, `removals` or `rejected` are left out.
 
 ## Step 2: Curate
@@ -55,7 +57,17 @@ Write `~/.keiron-sequencer/<slug>/harvest/harvest.json` (`schemaVersion: 1`, `pr
   /keiron-sequencer:start read it as a gate on merging and deploying instead
   of a blocker to stack on. A Linear relation with no such line is a `code`
   dependency, so list a hand-made relation that only orders shipping here
-  with its kind (it is kept, and gets the line). Every kind still orders the
+  with its kind (it is kept, and gets the line). A `code` edge is for two
+  cards in one repo: a branch cannot be stacked across repos, so a card that
+  only calls another repo's work (its route, its event) builds and tests
+  without it and only ships after it. The plan refuses a `code` edge whose
+  cards are in different repos as `cross-repo-code`, naming both repos; make
+  it `deploy` (or `gate`), and for a new card's `blocks`, move it to `edges`
+  as `deploy` from `new:<key>`. The plan places a card by its title or `Repo:`
+  line, its spike record, its PRs and its pushed branches (a new card by its
+  `repo`), the same sources /keiron-sequencer:next reads, which treats a
+  blocker in another repo as a gate; with a card's repo unknown, the edge is
+  not checked. Every kind still orders the
   cards, for the backward-milestone, redundant, unordered-reference and unaddressed-reference checks;
   `evidence` is required. Copy a draft only after checking it, and drop its
   `"draft": true` (a draft entry is rejected).
@@ -81,8 +93,9 @@ list it under `rejected` with the reason "redundant". When the plan's adds
 make an edge that is already live in Linear redundant, the plan removes it on
 its own, as a relation to remove with the chain as its reason: no question to
 the user, no entry in `removals`. It keeps a live `code` edge whose only
-implying chain passes through a `deploy` or `gate` edge (from `edges`, or a
-live relation whose blocked card says «Sale después de»): removing it would
+implying chain passes through a `deploy` or `gate` edge (from `edges`, a
+live relation whose blocked card says «Sale después de», or a live relation
+between cards in different repos): removing it would
 turn a code dependency into a gate. A live edge that was already redundant
 before the plan is left alone.
 
@@ -214,7 +227,7 @@ stdout is one JSON line: `{status, plan, review, hash, counts, refusals}`.
 - **Exit 3**: no usable key. Tell the user where the CLI looks; never ask them
   to paste the key into the chat.
 - **Exit 4**: plan refused: invalid input, a conflict, a cycle that a planned
-  add closes, `backward-milestone`, `redundant`, `unordered-reference`, `unaddressed-reference`, or `needs-translation`. No `plan.json` is
+  add closes, `backward-milestone`, `redundant`, `cross-repo-code`, `unordered-reference`, `unaddressed-reference`, or `needs-translation`. No `plan.json` is
   written (a stale one is removed); `plan.md` lists the refusals. Fix the input and plan again; take a
   `backward-milestone` to the user first.
 

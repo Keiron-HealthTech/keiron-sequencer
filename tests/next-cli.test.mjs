@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readOnlySubcommands } from './helpers/fake-git.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
-import { blocksIt, fakeNextFixture, folder, M1, nextIssue, PROJECT_URL, SENTINEL, SLUG } from './helpers/next-fixture.mjs';
+import { appRepo, blocksIt, fakeNextFixture, folder, M1, nextIssue, PROJECT_URL, SENTINEL, SLUG } from './helpers/next-fixture.mjs';
 import { startRecord } from './helpers/start-fixture.mjs';
 
 guardNetwork();
@@ -97,6 +97,26 @@ test('board warnings: no milestone, a cycle and a text-only dependency, on stder
   assert.match(out.warnings.find(w => w.kind === 'no-milestone').message, /ABC-1/);
   assert.match(out.warnings.find(w => w.kind === 'cycle').message, /ABC-2 → ABC-3/);
   for (const w of out.warnings) assert.ok(r.stderr.includes(`warning: ${w.message}`), w.kind);
+});
+
+test('a card placed in its repo by its spike record gets a blocker in another repo as a gate, not a base', async t => {
+  const web = appRepo({ name: 'web-repo', github: 'acme/web', checkout: '/src/web' });
+  const planWith = records => fixture(t, {
+    issues: [
+      nextIssue('ABC-1', { title: 'Card ABC-1', state: { name: 'In Progress', type: 'started' }, ...blocksIt('ABC-2') }),
+      nextIssue('ABC-2', { title: 'Card ABC-2' }),
+    ],
+    records,
+    repos: { app: appRepo(), web },
+    folders: { '/src/app': folder({ common: '/src/app/.git' }), '/src/web': folder({ common: '/src/web/.git', github: 'acme/web' }) },
+    siblings: { '/src': ['app', 'web'] },
+    gh: argv => (argv.includes('open') && argv.includes('acme/web') ? JSON.stringify([pr(1, { url: 'https://github.com/acme/web/pull/1' })]) : '[]'),
+  });
+  // With no repo for ABC-2, it is as before: the blocker's open PR is its base.
+  const { out: unplaced } = await parsed(planWith([]));
+  assert.deepEqual(unplaced.free.map(c => [c.key, c.base?.kind, c.gates]), [['ABC-2', 'stack', []]]);
+  const { out } = await parsed(planWith([startRecord('ABC-2')]));
+  assert.deepEqual(out.free.map(c => [c.key, c.repo, c.base?.kind, c.gates]), [['ABC-2', 'app-repo', 'default', [{ kind: 'card', card: 'ABC-1', text: 'do not merge or deploy before ABC-1 is merged' }]]]);
 });
 
 test('records give free cards their size, and an invalid record is a warning', async t => {
