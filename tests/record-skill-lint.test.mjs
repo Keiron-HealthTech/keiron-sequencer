@@ -1,0 +1,33 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { guardNetwork } from './helpers/no-network.mjs';
+
+guardNetwork();
+
+const skill = readFileSync(new URL('../skills/record/SKILL.md', import.meta.url), 'utf8');
+const flat = skill.replace(/\s+/g, ' ');
+const says = text => assert.ok(flat.includes(text), `SKILL.md does not say ${JSON.stringify(text)}`);
+
+test('front matter names the skill record and the push-pr trigger', () => {
+  const front = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
+  assert.match(front, /^name: record$/m);
+  assert.match(front, /push-pr/);
+  assert.match(front, /sequencer record/);
+});
+
+test('the push is the yes for one card, and nothing else is written to Linear', () => {
+  says("Invoking push-pr is the user's yes");
+  says('It needs no harvest plan hash and no `writeStarted` entry.');
+  says('Never post a comment, create a card, move a card or edit any other part of a description.');
+  says('Chilean Spanish, with tuteo and no voseo');
+});
+
+test('the steps read first, dry-run, then write, and every exit code is listed', () => {
+  says('node ${CLAUDE_PLUGIN_ROOT}/scripts/record.mjs <CARD> --repo <repo dir> --checkout <absolute path of the checkout>');
+  says('node ${CLAUDE_PLUGIN_ROOT}/scripts/record.mjs <CARD> --repo <repo dir> --checkout <path> --input <input.json>');
+  says('run the same command with `--write`');
+  for (const code of ['| 0 |', '| 1 |', '| 2 |', '| 3 |', '| 4 |', '| 5 |', '| 6 |']) assert.ok(skill.includes(code), code);
+  says('`impact: "gate"`');
+  says('--from <sha>');
+});

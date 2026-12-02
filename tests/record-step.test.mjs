@@ -1,0 +1,356 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { run } from '../scripts/record.mjs';
+import { caseSource, normalizeDescription, textSource } from '../scripts/lib/harvest.mjs';
+import { validateRecord } from '../scripts/lib/record.mjs';
+import { carryPackAnswers, ordersOf, ownCommits, priorFindingsFor, translate } from '../scripts/lib/record-step.mjs';
+import { fakeLinearStore } from './helpers/fake-linear.mjs';
+import { makeRepo, tempDir } from './helpers/git-sandbox.mjs';
+import { guardNetwork } from './helpers/no-network.mjs';
+
+guardNetwork();
+
+const SLUG = 'abc123abc123';
+const KEY = 'lin_api_0123456789abcdef0123456789abcdef';
+const CARD = 'ABC-2';
+const NOW = new Date('2026-12-02T15:00:00.000Z');
+const PATCH = 'app/00002-existing.patch';
+
+// main, then a stacked base card's commit, then the card's two commits.
+function repoWithCard({ belowOther = false } = {}) {
+  const repo = makeRepo();
+  repo.git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  const commit = (file, text, subject) => {
+    mkdirSync(join(repo.dir, file, '..'), { recursive: true });
+    writeFileSync(join(repo.dir, file), text);
+    repo.git(['add', '-A']);
+    repo.git(['commit', '-q', '-m', subject]);
+    return repo.git(['rev-parse', 'HEAD']).trim();
+  };
+  if (belowOther) commit('src/early.js', 'export const early = 1\n', 'feat: an early piece (ABC-2)');
+  const base = commit('src/base.js', 'export const base = 1\n', 'feat: the stacked base (ABC-1)');
+  commit('src/thing.js', 'export const thing = 1\n', 'feat: build the thing (ABC-2)');
+  commit('src/thing.spec.js', 'test(1)\ntest(2)\n', 'test: cover the thing [ABC-2]');
+  return { ...repo, base };
+}
+
+test('ownCommits takes the tip commits that carry the key and starts at the stacked base', () => {
+  const repo = repoWithCard();
+  try {
+    const c = ownCommits(repo.git, { cwd: repo.dir, head: 'HEAD', bound: 'origin/main', card: CARD });
+    assert.equal(c.from, repo.base);
+    assert.deepEqual(c.commits.map(x => x.subject), ['test: cover the thing [ABC-2]', 'feat: build the thing (ABC-2)']);
+    assert.equal(c.chosenBy, 'subject');
+  } finally {
+    repo.dispose();
+  }
+});
+
+test('ownCommits refuses a card commit below another card\'s commit, and a tip with no card commit', () => {
+  const repo = repoWithCard({ belowOther: true });
+  try {
+    assert.throws(() => ownCommits(repo.git, { cwd: repo.dir, head: 'HEAD', bound: 'origin/main', card: CARD }), /sits below .* pass --from/);
+    assert.throws(() => ownCommits(repo.git, { cwd: repo.dir, head: 'HEAD', bound: 'origin/main', card: 'ABC-9' }), /no commit at the tip/);
+    const c = ownCommits(repo.git, { cwd: repo.dir, head: 'HEAD', bound: 'origin/main', card: CARD, from: repo.base });
+    assert.equal(c.chosenBy, 'from');
+    assert.equal(c.commits.length, 2);
+  } finally {
+    repo.dispose();
+  }
+});
+
+test('an answered pack question is carried as a decision unless the session wrote it or reopened it', () => {
+  const answers = [{ id: 'q1', outcome: 'Keep rows 90 days' }, { id: 'q2', outcome: 'Use startedAt.' }];
+  const notes = { decisions: [{ text: 'Use startedAt, the indexed column.', ref: 'pack:ABC-2#q2' }], openDecisions: [], findings: [] };
+  const r = carryPackAnswers(notes, { card: CARD, answers });
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.carried, ['q1']);
+  assert.deepEqual(r.notes.decisions.map(d => d.text), ['Use startedAt, the indexed column.', 'Keep rows 90 days.']);
+  assert.deepEqual(r.notes.packAnswers, [{ id: 'q1', now: 'd2' }, { id: 'q2', now: 'd1' }]);
+  const reopened = carryPackAnswers({ ...notes, openDecisions: [{ text: 'x', impact: 'design' }], packAnswers: [{ id: 'q1', now: 'o1', reopened: 'the user reopened it' }] }, { card: CARD, answers });
+  assert.deepEqual(reopened.errors, []);
+  assert.deepEqual(reopened.carried, []);
+});
+
+test('a previous finding no longer stated needs an outcome; a record the step wrote keeps the outcomes it carried', () => {
+  const live = { origin: 'thin-spike', findings: [{ kind: 'risk', text: 'old risk', ref: 'linear:ABC-2' }], priorFindings: [] };
+  assert.match(priorFindingsFor(live, { findings: [], priorFindings: [] }).errors[0], /old risk/);
+  assert.deepEqual(priorFindingsFor(live, { findings: [live.findings[0]], priorFindings: [] }), { priorFindings: [], errors: [] });
+  const built = { origin: 'existing-pr', findings: [], priorFindings: [{ text: 'gone', outcome: 'resolved', ref: 'linear:ABC-2' }] };
+  assert.deepEqual(priorFindingsFor(built, { findings: [], priorFindings: [] }).priorFindings, built.priorFindings);
+});
+
+test('translate reuses a translation of the same text under another id, and lists what has none', () => {
+  const record = { cases: [{ given: 'g', when: 'w', then: 't' }], decisions: [{ text: 'd one' }, { text: 'd two' }], openDecisions: [] };
+  const current = { d7: { source: textSource({ text: 'd one' }), es: 'd uno' } };
+  const t = translate(record, [{ kind: 'case', index: 0, es: 'caso' }], current);
+  assert.deepEqual(t.cardNotes, { c1: { source: caseSource(record.cases[0]), es: 'caso' }, d1: { source: textSource({ text: 'd one' }), es: 'd uno' } });
+  assert.deepEqual(t.missing.map(m => m.id), ['d2']);
+});
+
+test('ordersOf reads the order notes as Linear stores them, without their escapes', () => {
+  const block = '+++ Notas del agente\n\n**Decisiones**\n\n* **d1.** x\n\n**Orden con otras tarjetas**\n\n* **ABC-1.** Sale después de ABC-1: no necesita su código.\n* **ABC-3.** Lee deal.id y crm\\_logs.\n\n+++';
+  assert.deepEqual(ordersOf(block), [
+    { card: 'ABC-1', es: 'Sale después de ABC-1: no necesita su código.' },
+    { card: 'ABC-3', es: 'Lee deal.id y crm_logs.' },
+  ]);
+});
+
+// ---- the CLI, against a sandbox repo, a temp home and a fake Linear ----
+
+const PEOPLE_TEXT = '## Qué hay que construir\n\n* Repo: app.\n* Leer deal.id del negocio.';
+const OLD_BLOCK = '+++ Notas del agente\n\n**Casos de aceptación**\n\n* **c1.** Caso viejo.\n\n**Orden con otras tarjetas**\n\n* **ABC-1.** Sale después de ABC-1: no necesita su código.\n\n+++';
+
+function spikeRecord() {
+  return {
+    schemaVersion: 1, card: CARD, title: 'Build the thing', project: { slug: SLUG, name: 'Sample' }, origin: 'thin-spike',
+    spikedAt: '2026-11-26T20:00:00.000Z', scope: { complete: true, note: null },
+    size: { prodLines: 1, testLines: 0, files: 1, repos: ['app'], sharedWith: [], deletionWeight: 0.25 },
+    effort: null, fixups: { received: [], caused: [] },
+    cases: [{ id: 'c1', given: 'old', when: 'old', then: 'old', source: 'linear', ref: 'linear:ABC-2' }],
+    decisions: [], findings: [{ kind: 'risk', text: 'The spike guessed a secret in serverless.yml.', ref: 'linear:ABC-2' }],
+    priorFindings: [], openDecisions: [], riskAreas: [], novelty: { newPaths: [] },
+    refs: { engram: [], patches: ['app/00002-new.patch'], linear: 'https://linear.app/x/issue/ABC-2', runId: '20261126T200000Z' },
+  };
+}
+
+function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pack = true, projectSlug = SLUG } = {}) {
+  const repo = repoWithCard();
+  const home = tempDir('keiron-sequencer-record-home-');
+  writeFileSync(join(home, 'config.json'), JSON.stringify({
+    schemaVersion: 1,
+    repos: { app: { name: 'app', checkout: repo.dir, remote: 'origin', defaultBranch: 'main', risk: [{ kind: 'specs', paths: ['**/*.spec.js'] }] } },
+  }));
+  const dir = join(home, SLUG);
+  mkdirSync(join(dir, 'packs'), { recursive: true });
+  mkdirSync(join(dir, 'harvest'), { recursive: true });
+  writeFileSync(join(dir, `${CARD}.json`), `${JSON.stringify(spikeRecord(), null, 2)}\n`);
+  if (pack) {
+    writeFileSync(join(dir, 'packs', `${CARD}.json`), JSON.stringify({
+      schemaVersion: 1, card: CARD, stamp: { descriptionHash: 'x', recordSpikedAt: 'x', runId: null, bases: {} },
+      questions: [{ id: 'q1', text: 'How long?', evidence: [], options: [], owner: 'people', answer: { outcome: 'Rows are kept for 90 days', answeredAt: '2026-12-01T00:00:00Z' } }],
+    }));
+  }
+  writeFileSync(join(dir, 'harvest', 'notes.es.json'), JSON.stringify({ schemaVersion: 1, cards: {
+    [CARD]: { d9: { source: textSource({ text: 'Rows are kept for 90 days.' }), es: 'Las filas se guardan 90 días.' } },
+  } }));
+  const body = {
+    cases: [{ given: 'a thing', when: 'it is built', then: 'it reads deal.id', es: 'Dada una cosa, cuando se construye, entonces lee deal.id.' }],
+    decisions: [{ text: 'The thing lives in src/thing.js.', es: 'La cosa vive en src/thing.js.' }],
+    findings: [],
+    priorFindings: [{ text: 'The spike guessed a secret in serverless.yml.', outcome: 'wrong', ref: 'patch' }],
+    openDecisions: [{ text: 'Doppler holds THING_URL in every environment.', impact: 'gate', es: 'Doppler tiene THING_URL en cada ambiente.' }],
+    drafts: { comments: [{ card: CARD, text: 'El alcance cambió: ahora usa Doppler.' }] },
+    ...input,
+  };
+  const inputPath = join(home, 'input.json');
+  writeFileSync(inputPath, JSON.stringify(body));
+  const linear = fakeLinearStore({
+    project: { id: 'project-uuid', slugId: projectSlug, name: 'Sample', url: 'u' },
+    issues: [{ identifier: CARD, title: 'Build the thing', url: 'https://linear.app/x/issue/ABC-2', description }],
+    markdown: { starBullets: true },
+  });
+  const cli = (...extra) => run([SLUG, CARD, '--input', inputPath, '--repo', 'app', ...extra], {
+    env: { LINEAR_API_KEY: 'lin_api_0123456789abcdef0123456789abcdef' }, fetchImpl: linear.fetchImpl, now: () => NOW, home, sleep: async () => {},
+  });
+  return { repo, home, dir, linear, cli, inputPath, dispose: () => repo.dispose() };
+}
+
+const parse = r => JSON.parse(r.stdout);
+
+async function descriptionOf(s) {
+  const r = await s.linear.fetchImpl('x', { body: JSON.stringify({ query: 'query IssueState($id: String!) { issue(id: $id) { id } }', variables: { id: CARD } }), headers: {} });
+  return (await r.json()).data.issue.description;
+}
+
+test('a dry run builds the record and the block and writes nothing', async () => {
+  const s = setup();
+  try {
+    const r = await s.cli();
+    assert.equal(r.code, 0, r.stderr);
+    const out = parse(r);
+    assert.equal(out.status, 'dry-run');
+    assert.equal(out.record.unchanged, false);
+    assert.deepEqual(out.record.size, { prodLines: 1, testLines: 2, files: 2, repos: ['app'], sharedWith: [], deletionWeight: 0.25 });
+    assert.deepEqual(out.packAnswers.carried, ['pack:ABC-2#q1']);
+    assert.deepEqual(out.translations.reused, ['d2']);
+    assert.match(out.block.after, /\*\*o1\.\*\* Doppler tiene THING_URL en cada ambiente\. \(antes de mergear o desplegar, la deciden personas\)/);
+    assert.match(out.block.after, /- \*\*ABC-1\.\*\* Sale después de ABC-1: no necesita su código\./);
+    assert.deepEqual(out.drafts.comments, [{ card: CARD, text: 'El alcance cambió: ahora usa Doppler.' }]);
+    assert.equal(s.linear.mutations.length, 0);
+    assert.equal(existsSync(join(s.dir, 'runs')), false);
+    assert.equal(existsSync(join(s.dir, 'spike')), false);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('--write replaces the record, keeps the old one in history and replaces only the notes block', async () => {
+  const s = setup();
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    const out = parse(r);
+    assert.equal(out.status, 'written');
+    assert.deepEqual(out.linear, { written: true, verified: true });
+    const record = JSON.parse(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'));
+    assert.deepEqual(validateRecord(record), []);
+    assert.equal(record.origin, 'existing-pr');
+    assert.equal(record.effort, null);
+    assert.equal(record.spikedAt, NOW.toISOString());
+    assert.deepEqual(record.refs.patches, [PATCH]);
+    assert.equal(record.refs.runId, '20261202T150000Z');
+    assert.deepEqual(record.decisions.map(d => d.ref), [`patch:${PATCH}`, 'pack:ABC-2#q1']);
+    assert.deepEqual(record.packAnswers, [{ id: 'q1', now: 'd2' }]);
+    assert.deepEqual(record.priorFindings, [{ text: 'The spike guessed a secret in serverless.yml.', outcome: 'wrong', ref: `patch:${PATCH}` }]);
+    assert.deepEqual(record.riskAreas, [{ kind: 'specs', paths: ['app/src/thing.spec.js'] }]);
+    assert.deepEqual(readdirSync(join(s.dir, 'spike', 'history', CARD)), ['2026-11-26T20-00-00.000Z.json']);
+    const patch = readFileSync(join(s.dir, 'runs', '20261202T150000Z', 'patches', PATCH), 'utf8');
+    assert.match(patch, /src\/thing\.js/);
+    assert.doesNotMatch(patch, /src\/base\.js/);
+
+    const description = await descriptionOf(s);
+    assert.ok(normalizeDescription(description).startsWith(`${normalizeDescription(PEOPLE_TEXT)}\n\n+++ Notas del agente`), description);
+    assert.doesNotMatch(description, /Caso viejo/);
+    assert.match(description, /\* \*\*ABC-1\.\*\* Sale después de ABC-1/);
+    assert.deepEqual(s.linear.mutations.map(m => m.name), ['DescriptionUpdate']);
+
+    const notes = JSON.parse(readFileSync(join(s.dir, 'harvest', 'notes.es.json'), 'utf8')).cards[CARD];
+    assert.equal(notes.o1.es, 'Doppler tiene THING_URL en cada ambiente.');
+    assert.equal(notes.d2.es, 'Las filas se guardan 90 días.');
+    const [backup] = readdirSync(join(s.dir, 'record', CARD));
+    const saved = JSON.parse(readFileSync(join(s.dir, 'record', CARD, backup), 'utf8'));
+    assert.match(saved.before.block, /Caso viejo/);
+    assert.deepEqual(Object.keys(saved.before.notesEs), ['d9']);
+    const log = readFileSync(join(s.dir, 'harvest', 'applied.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.equal(log.length, 1);
+    assert.equal(log[0].type, 'notes.replace');
+    assert.equal(log[0].result, 'applied');
+    assert.match(log[0].before.block, /Caso viejo/);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('running again with the same input writes nothing: no new record, no history, no Linear write', async () => {
+  const s = setup();
+  try {
+    assert.equal((await s.cli('--write')).code, 0);
+    const before = readFileSync(join(s.dir, `${CARD}.json`), 'utf8');
+    const again = await run([SLUG, CARD, '--input', s.inputPath, '--repo', 'app', '--write'], {
+      env: { LINEAR_API_KEY: 'lin_api_0123456789abcdef0123456789abcdef' }, fetchImpl: s.linear.fetchImpl, now: () => new Date('2026-12-02T16:00:00.000Z'), home: s.home, sleep: async () => {},
+    });
+    assert.equal(again.code, 0, again.stderr);
+    const out = parse(again);
+    assert.equal(out.record.unchanged, true);
+    assert.equal(out.block.changed, false);
+    assert.equal(out.linear.written, false);
+    assert.equal(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'), before);
+    assert.deepEqual(readdirSync(join(s.dir, 'runs')), ['20261202T150000Z']);
+    assert.deepEqual(readdirSync(join(s.dir, 'spike', 'history', CARD)).length, 1);
+    assert.deepEqual(s.linear.mutations.map(m => m.name), ['DescriptionUpdate']);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a missing translation stops before anything is written, exit 4', async () => {
+  const s = setup({ input: { decisions: [{ text: 'Untranslated decision.' }] } });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 4);
+    const out = parse(r);
+    assert.equal(out.status, 'incomplete');
+    assert.deepEqual(out.translations.missing.map(m => m.id), ['d1']);
+    assert.equal(existsSync(join(s.dir, 'runs')), false);
+    assert.equal(s.linear.mutations.length, 0);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a previous finding with no outcome, or a card of another project, is refused before any write', async () => {
+  const dropped = setup({ input: { priorFindings: [] } });
+  try {
+    const r = await dropped.cli('--write');
+    assert.equal(r.code, 4);
+    assert.match(r.stderr, /no longer stated/);
+    assert.equal(existsSync(join(dropped.dir, 'runs')), false);
+  } finally {
+    dropped.dispose();
+  }
+  const other = setup({ projectSlug: 'fff000fff000' });
+  try {
+    const r = await other.cli('--write');
+    assert.equal(r.code, 5);
+    assert.match(r.stderr, /not in abc123abc123/);
+  } finally {
+    other.dispose();
+  }
+});
+
+test('a description with two agent notes blocks is refused before any write, exit 5', async () => {
+  const s = setup({ description: `${PEOPLE_TEXT}\n\n${OLD_BLOCK}\n\n${OLD_BLOCK}` });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 5);
+    assert.match(r.stderr, /2 agent notes blocks/);
+    assert.equal(existsSync(join(s.dir, 'runs')), false);
+    assert.equal(s.linear.mutations.length, 0);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a card with no block gets one appended after the text people wrote', async () => {
+  const s = setup({ description: PEOPLE_TEXT });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    const description = await descriptionOf(s);
+    assert.ok(normalizeDescription(description).startsWith(`${normalizeDescription(PEOPLE_TEXT)}\n\n+++ Notas del agente`), description);
+    assert.doesNotMatch(description, /Orden con otras tarjetas/);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('with no input the step only reads, and takes the project from the card when no slug is given', async () => {
+  const s = setup();
+  try {
+    const r = await run([CARD, '--repo', 'app'], { env: { LINEAR_API_KEY: KEY }, fetchImpl: s.linear.fetchImpl, now: () => NOW, home: s.home });
+    assert.equal(r.code, 0, r.stderr);
+    const out = parse(r);
+    assert.equal(out.status, 'needs-input');
+    assert.equal(out.slug, SLUG);
+    assert.equal(out.commits.list.length, 2);
+    assert.deepEqual(out.live.findings.map(f => f.text), ['The spike guessed a secret in serverless.yml.']);
+    assert.deepEqual(out.packAnswers, [{ ref: 'pack:ABC-2#q1', question: 'How long?', outcome: 'Rows are kept for 90 days' }]);
+    assert.match(out.block, /Caso viejo/);
+    assert.equal(existsSync(join(s.dir, 'runs')), false);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a card whose project was never spiked is skipped with exit 0 and nothing written', async () => {
+  const s = setup({ projectSlug: 'fff000fff000' });
+  try {
+    const r = await run([CARD, '--repo', 'app', '--input', s.inputPath, '--write'], { env: { LINEAR_API_KEY: KEY }, fetchImpl: s.linear.fetchImpl, now: () => NOW, home: s.home });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(parse(r).status, 'skipped');
+    assert.match(parse(r).reason, /never spiked/);
+    assert.equal(s.linear.mutations.length, 0);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('usage errors exit 2 and a missing Linear key exits 3', async () => {
+  assert.equal((await run([SLUG, CARD], { env: { LINEAR_API_KEY: KEY } })).code, 2);
+  assert.equal((await run([CARD, '--repo', 'app', '--write'], { env: { LINEAR_API_KEY: KEY } })).code, 2);
+  assert.equal((await run(['nope', CARD, '--input', 'x', '--repo', 'app'], { env: { LINEAR_API_KEY: 'lin_api_0123456789abcdef0123456789abcdef' } })).code, 2);
+  assert.equal((await run([SLUG, CARD, '--input', 'x', '--repo', 'app'], { env: {}, keyFile: '/nonexistent/key' })).code, 3);
+});

@@ -13,6 +13,7 @@ next card to start, starts it on the right base, and plans the next cycle.
 | `/keiron-sequencer:harvest` | Turns the spike records into Linear: blocks relations, new cards, and agent notes with acceptance cases, decisions and order notes, publishing only what a card still builds. Rewrites a card's description only from a text you approved. Never writes notes or a description on a card that has started (in progress, a PR, a pushed branch, done) unless you name it. Writes only on your command with the plan hash. |
 | `/keiron-sequencer:next` | Recommends the next card to start: the nearest deadline first, then milestones in order, from the first with writable work, checking GitHub PRs and local branches. A blocker the card only ships after ("Sale después de <CARD>" in its text), or one whose work is in another repo, never blocks it: it is a gate on merging and deploying, listed with the gate decisions of its record. Reports the startable cards whose decision pack is unanswered or stale, and asks none of its questions. |
 | `/keiron-sequencer:start` | Starts one card: reads its record and blockers, picks the base branch (stacking on a blocker's PR or branch when needed), creates the branch, then drafts the card's decision pack, asks its open questions and saves the answers. A card with no Linear project starts too, without the record and the pack. |
+| `/keiron-sequencer:record` | Keeps one card's spike record and agent notes in step with its PR, right after a push. The session states what was built: cases, decisions, open decisions (a gate for what holds the merge or deploy today), findings and the Spanish notes. The CLI takes the patch and size from the card's own commits, not its stacked base's. It carries the pack answers as decisions, replaces the record and keeps the old one in history. It replaces only the card's `+++ Notas del agente` block, with a backup. Pushing through push-pr is the yes, so no plan hash is needed. Comments and new cards come back as drafts. |
 | `/keiron-sequencer:cycle` | Plans the next Linear cycle: carry-over first, then cards in `/next` order, sized from the spike records and shared by availability. |
 
 ## How they fit together
@@ -24,8 +25,11 @@ next card to start, starts it on the right base, and plans the next cycle.
    new cards and agent notes into Linear, where the rest of the team sees them.
 3. **Next, then start.** Each time you finish or park a PR, `/keiron-sequencer:next`
    picks the card and `/keiron-sequencer:start` creates its branch.
-4. **Cycle.** At cycle planning, `/keiron-sequencer:cycle`.
-5. **Respike when the records go stale.** When start reports a card's record
+4. **Record after each push.** When a card's PR is pushed, `/keiron-sequencer:record`
+   rewrites that card's record and agent notes from what was built, so the gates
+   that next and shipyard read are the real ones, not the spike's guess.
+5. **Cycle.** At cycle planning, `/keiron-sequencer:cycle`.
+6. **Respike when the records go stale.** When start reports a card's record
    stale, or new cards were added to the project, run `/keiron-sequencer:respike`.
    It checks the built cards against their PRs first, re-spikes only what
    changed and replays the rest, then audits the open cards it left alone, so
@@ -33,7 +37,8 @@ next card to start, starts it on the right base, and plans the next cycle.
    again.
 
 Respike refreshes the records and never writes to Linear; harvest writes to
-Linear and never spikes.
+Linear and never spikes. Record touches one card at a time: its record and the
+agent notes block of its description, nothing else.
 
 The plugin also ships a spike metro pane (`/spike-metro`) that shows a running spike
 pass as a metro line, and a status line that turns on once `/keiron-sequencer:start`

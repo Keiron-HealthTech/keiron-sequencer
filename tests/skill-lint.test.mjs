@@ -334,7 +334,7 @@ test('spike: a reorder finding that would run backward across milestones is reco
 });
 
 const ROOT = new URL('..', import.meta.url);
-const FOLDERS = ['cycle', 'harvest', 'next', 'respike', 'spike', 'start'];
+const FOLDERS = ['cycle', 'harvest', 'next', 'record', 'respike', 'spike', 'start'];
 const skills = Object.fromEntries(FOLDERS.map(f => [f, readFileSync(new URL(`skills/${f}/SKILL.md`, ROOT), 'utf8')]));
 const OLD = new RegExp('mi' + 'kado', 'i');
 const REPO_PATH = new RegExp('Desktop\\/(mi' + 'kado|keiron-sequencer)\\b', 'i');
@@ -349,7 +349,7 @@ const commandsOf = text => {
   return [...fenced, ...inline].map(l => l.trim()).filter(l => INVOKES.test(l));
 };
 
-test('plugin: skills/ holds exactly the six skills, and each name equals its folder', () => {
+test('plugin: skills/ holds exactly the seven skills, and each name equals its folder', () => {
   assert.deepEqual(readdirSync(new URL('skills/', ROOT)).sort(), FOLDERS);
   for (const [folder, text] of Object.entries(skills)) {
     const front = text.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
@@ -385,7 +385,7 @@ test('plugin: every script a skill runs goes through the plugin root, and every 
   }
 });
 
-test('plugin: every cross-reference names one of the six skills', () => {
+test('plugin: every cross-reference names one of the seven skills', () => {
   const refs = Object.values(skills).flatMap(text => [...text.matchAll(/\/keiron-sequencer:([a-z-]+)/g)].map(m => m[1]));
   assert.ok(refs.length > 0);
   assert.deepEqual(refs.filter(name => !FOLDERS.includes(name)), []);
