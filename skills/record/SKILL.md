@@ -44,8 +44,8 @@ Run this in the card's checkout:
 node ${CLAUDE_PLUGIN_ROOT}/scripts/record.mjs <CARD> --repo <repo dir> --checkout <absolute path of the checkout>
 ```
 
-- `<repo dir>` is the repo's key in `~/.keiron-sequencer/config.json`, which is
-  the repo's name, such as `crm-backend` or `crm-frontend`.
+- `<repo dir>` is the repo's key in `~/.keiron-sequencer/config.json`, usually
+  the repo's name.
 - The project comes from the card. Pass `<slug>` before `<CARD>` only to pin it.
 - `status: "skipped"` means the card has no Linear project or its project was
   never spiked. Say so in one line and stop.
@@ -67,9 +67,8 @@ Gather these, from what was actually built and not from the old spike:
 
 - **The diff of the card's commits.** Run the command from `diff`.
 - **The PR description,** `gh pr view --json body`. Take the section on deploys
-  and external dependencies (in crm-backend: `## Deploys, dependencias
-  externas, etc.`). Every step there that must happen before merging or
-  deploying is a gate.
+  and external dependencies. Every step there that must happen before merging
+  or deploying is a gate.
 - **The decisions in this conversation:** what was chosen and why, and what
   was dropped from the spike's plan.
 - **The live record and the current block.** Keep each item that still holds,

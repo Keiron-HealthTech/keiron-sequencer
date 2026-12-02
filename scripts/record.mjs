@@ -148,9 +148,10 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
 
   const { notes: given, given: es, drafts } = normalizeInput(input, { card, patchRef: `patch:${patchName}` });
   const noteErrors = checkStepNotes(given);
+  if (noteErrors.length) throw stop(4, ...noteErrors);
   const carried = carryPackAnswers(given, { card, answers: answeredOf(pack) });
   const prior = priorFindingsFor(live, carried.notes);
-  const errors = [...noteErrors, ...carried.errors, ...prior.errors];
+  const errors = [...carried.errors, ...prior.errors];
   if (errors.length) throw stop(4, ...errors);
   const notes = { ...carried.notes, priorFindings: prior.priorFindings };
 
@@ -220,7 +221,7 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
     writeSpikeRecord(home, slug, built);
   }
   if (notesChanged) writeAtomic(notesEs.path, `${JSON.stringify({ ...notesEs.value, cards: { ...notesEs.value.cards, [card]: nextCards } }, null, 2)}\n`);
-  if (!desc.changed) return { status: 'written', ...base, notesEs: { changed: notesChanged }, block, linear: { written: false, reason: 'the block is already current' } };
+  if (!desc.changed) return { status: unchanged && !notesChanged ? 'unchanged' : 'written', ...base, notesEs: { changed: notesChanged }, block, linear: { written: false, reason: 'the block is already current' } };
 
   const stamp = at.toISOString().replaceAll(':', '-');
   const backup = join(home, slug, 'record', card, `${stamp}.json`);

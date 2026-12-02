@@ -116,17 +116,17 @@ function spikeRecord() {
   };
 }
 
-function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pack = true, projectSlug = SLUG } = {}) {
+function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pack = true, projectSlug = SLUG, failOn = null, markdown = { starBullets: true }, live = spikeRecord(), extraRepos = {} } = {}) {
   const repo = repoWithCard();
   const home = tempDir('keiron-sequencer-record-home-');
   writeFileSync(join(home, 'config.json'), JSON.stringify({
     schemaVersion: 1,
-    repos: { app: { name: 'app', checkout: repo.dir, remote: 'origin', defaultBranch: 'main', risk: [{ kind: 'specs', paths: ['**/*.spec.js'] }] } },
+    repos: { app: { name: 'app', checkout: repo.dir, remote: 'origin', defaultBranch: 'main', risk: [{ kind: 'specs', paths: ['**/*.spec.js'] }] }, ...extraRepos },
   }));
   const dir = join(home, SLUG);
   mkdirSync(join(dir, 'packs'), { recursive: true });
   mkdirSync(join(dir, 'harvest'), { recursive: true });
-  writeFileSync(join(dir, `${CARD}.json`), `${JSON.stringify(spikeRecord(), null, 2)}\n`);
+  writeFileSync(join(dir, `${CARD}.json`), `${JSON.stringify(live, null, 2)}\n`);
   if (pack) {
     writeFileSync(join(dir, 'packs', `${CARD}.json`), JSON.stringify({
       schemaVersion: 1, card: CARD, stamp: { descriptionHash: 'x', recordSpikedAt: 'x', runId: null, bases: {} },
@@ -150,7 +150,7 @@ function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pac
   const linear = fakeLinearStore({
     project: { id: 'project-uuid', slugId: projectSlug, name: 'Sample', url: 'u' },
     issues: [{ identifier: CARD, title: 'Build the thing', url: 'https://linear.app/x/issue/ABC-2', description }],
-    markdown: { starBullets: true },
+    markdown, failOn,
   });
   const cli = (...extra) => run([SLUG, CARD, '--input', inputPath, '--repo', 'app', ...extra], {
     env: { LINEAR_API_KEY: 'lin_api_0123456789abcdef0123456789abcdef' }, fetchImpl: linear.fetchImpl, now: () => NOW, home, sleep: async () => {},
@@ -244,6 +244,7 @@ test('running again with the same input writes nothing: no new record, no histor
     });
     assert.equal(again.code, 0, again.stderr);
     const out = parse(again);
+    assert.equal(out.status, 'unchanged');
     assert.equal(out.record.unchanged, true);
     assert.equal(out.block.changed, false);
     assert.equal(out.linear.written, false);
@@ -312,6 +313,102 @@ test('a card with no block gets one appended after the text people wrote', async
     const description = await descriptionOf(s);
     assert.ok(normalizeDescription(description).startsWith(`${normalizeDescription(PEOPLE_TEXT)}\n\n+++ Notas del agente`), description);
     assert.doesNotMatch(description, /Orden con otras tarjetas/);
+  } finally {
+    s.dispose();
+  }
+});
+
+const KEYED = { LINEAR_API_KEY: KEY };
+const again = (s, at = '2026-12-02T16:00:00.000Z', fetchImpl = s.linear.fetchImpl) => run([SLUG, CARD, '--input', s.inputPath, '--repo', 'app', '--write'], {
+  env: KEYED, fetchImpl, now: () => new Date(at), home: s.home, sleep: async () => {},
+});
+
+test('an input with no decisions list is refused with exit 4, not an internal error', async () => {
+  const s = setup({ input: { decisions: undefined } });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 4, r.stderr);
+    assert.match(r.stderr, /decisions/);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a Linear write that fails leaves the record written, and the next run writes only Linear', async () => {
+  const s = setup({ failOn: { op: 'DescriptionUpdate', as: 'http500' } });
+  try {
+    const first = await s.cli('--write');
+    assert.equal(first.code, 1);
+    assert.ok(existsSync(join(s.dir, 'runs', '20261202T150000Z')));
+    const r = await again(s);
+    assert.equal(r.code, 0, r.stderr);
+    const out = parse(r);
+    assert.equal(out.record.unchanged, true);
+    assert.deepEqual(out.linear, { written: true, verified: true });
+    assert.deepEqual(readdirSync(join(s.dir, 'runs')), ['20261202T150000Z']);
+    assert.equal(readdirSync(join(s.dir, 'spike', 'history', CARD)).length, 1);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a write whose read-back changes the text people wrote is unverified, exit 6, with the backup kept', async () => {
+  const s = setup({ description: `${PEOPLE_TEXT}\n\n<!-- keiron-sequencer:thing -->\n\n${OLD_BLOCK}`, markdown: { dropComments: true, starBullets: true } });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 6, r.stderr);
+    const out = parse(r);
+    assert.equal(out.status, 'unverified');
+    assert.equal(out.linear.restUnchanged, false);
+    assert.equal(readdirSync(join(s.dir, 'record', CARD)).length, 1);
+    assert.match(readFileSync(join(s.dir, 'harvest', 'applied.jsonl'), 'utf8'), /"result":"unverified"/);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a card whose description changes while recording is not written to Linear, exit 5', async () => {
+  const s = setup();
+  try {
+    let reads = 0;
+    const racing = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (/query IssueState/.test(body.query) && reads++ === 0) {
+        await s.linear.fetchImpl(url, { ...init, body: JSON.stringify({ query: 'mutation DescriptionUpdate($id: String!, $description: String!) { issueUpdate(id: $id, input: { description: $description }) { success issue { id } } }', variables: { id: CARD, description: 'someone edited it' } }) });
+      }
+      return s.linear.fetchImpl(url, init);
+    };
+    const r = await again(s, NOW.toISOString(), racing);
+    assert.equal(r.code, 5, r.stderr);
+    assert.match(r.stderr, /changed while recording/);
+    assert.equal(s.linear.mutations.length, 1);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a card built in two repos keeps the other repo\'s patch, size and risk paths from the record the step wrote', async () => {
+  const other = spikeRecord();
+  const built = {
+    ...other, origin: 'existing-pr', findings: [], priorFindings: [],
+    size: { prodLines: 4, testLines: 0, files: 1, repos: ['web'], sharedWith: [], deletionWeight: 0.25 },
+    riskAreas: [{ kind: 'ui', paths: ['web/src/page.tsx'] }], novelty: { newPaths: ['web/pages/'] },
+    refs: { ...other.refs, patches: ['web/00002-existing.patch'], runId: '20261201T100000Z' },
+  };
+  const s = setup({ live: built, input: { priorFindings: [] }, extraRepos: { web: { name: 'web', checkout: '/nonexistent/web', remote: 'origin', defaultBranch: 'main' } } });
+  try {
+    const webPatch = 'diff --git a/src/page.tsx b/src/page.tsx\n--- a/src/page.tsx\n+++ b/src/page.tsx\n@@ -1 +1,4 @@\n+a\n+b\n+c\n+d\n';
+    mkdirSync(join(s.dir, 'runs', '20261201T100000Z', 'patches', 'web'), { recursive: true });
+    writeFileSync(join(s.dir, 'runs', '20261201T100000Z', 'patches', 'web', '00002-existing.patch'), webPatch);
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    const record = JSON.parse(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'));
+    assert.deepEqual(record.refs.patches, [PATCH, 'web/00002-existing.patch']);
+    assert.deepEqual(record.size.repos, ['app', 'web']);
+    assert.equal(record.size.prodLines, 5);
+    assert.deepEqual(record.riskAreas, [{ kind: 'specs', paths: ['app/src/thing.spec.js'] }, { kind: 'ui', paths: ['web/src/page.tsx'] }]);
+    assert.deepEqual(record.novelty.newPaths, ['web/pages/']);
+    assert.equal(readFileSync(join(s.dir, 'runs', '20261202T150000Z', 'patches', 'web', '00002-existing.patch'), 'utf8'), webPatch);
   } finally {
     s.dispose();
   }
