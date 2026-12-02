@@ -198,7 +198,8 @@ Today is the JSON's `today`, the machine's local calendar date.
   archived or canceled card), `wiring` (an open QA or planner card blocking a
   map card), `outside-project` (for information: a map card blocks an open card
   in another project), `relations-truncated` and `inverse-relations-truncated`,
-  `repo-unknown`, `text-dependency-unknown`, `github-unavailable` and
+  `repo-unknown`, `text-dependency-unknown`, `contract-unknown` (a "Usa el
+  contrato de" names no Linear card: fix the id), `github-unavailable` and
   `git-unavailable` (the cards that needed the read are `unverified`; a clone
   that could not be listed only warns), `github-only` (a repo with no checkout
   in the config: its local work is not seen),

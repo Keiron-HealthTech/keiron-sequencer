@@ -240,6 +240,27 @@ test('a linked PR is looked up only for cards that could be free or block one', 
   assert.deepEqual(f.gh.calls.filter(c => c.argv[1] === 'view').map(c => c.argv[2]).sort(), ['72', '73']);
 });
 
+test('a card named only in a "Usa el contrato de" line is read like a blocker: its state off the map, its linked PRs on it', async t => {
+  const link = n => [{ url: `https://github.com/acme/app/pull/${n}` }];
+  const draft = n => JSON.stringify({ number: n, state: 'OPEN', isDraft: true, mergedAt: null, baseRefName: 'main', headRefName: 'feature-x', title: 'Adds the route', url: `https://github.com/acme/app/pull/${n}` });
+  const f = fixture(t, {
+    issues: [
+      nextIssue('ABC-1', { description: 'Usa el contrato de OPS-9.' }),
+      nextIssue('ABC-2', { description: 'Usa el contrato de ABC-3.' }),
+      nextIssue('ABC-3', { state: { name: 'In Progress', type: 'started' }, attachments: link(73) }),
+      nextIssue('OPS-9', { projectId: 'other-project', title: 'Infra' }),
+    ],
+    gh: argv => (argv[1] === 'view' && argv[2] === '73' ? draft(73) : '[]'),
+  });
+  const { out } = await parsed(f);
+  // OPS-9 is outside the project and has no work: read off the map, it holds ABC-1 instead of being an unknown card.
+  assert.deepEqual(out.held.filter(h => h.key === 'ABC-1').map(h => h.reason), ['contract-undefined']);
+  assert.deepEqual(out.warnings.filter(w => w.kind === 'contract-unknown'), []);
+  // ABC-3's PR is only linked in Linear (its title carries no tag): it is looked up because ABC-2 uses its contract.
+  const gate = out.free.find(c => c.key === 'ABC-2').gates[0];
+  assert.deepEqual([gate.card, gate.contract, gate.work.kind, gate.work.number, gate.work.draft], ['ABC-3', true, 'pr', 73, true]);
+});
+
 const started = (slug, { lead = null, updatedAt = '2026-11-20T00:00:00.000Z', name = `Project ${slug}` } = {}) => ({
   slugId: slug, name, url: `https://linear.app/x/project/p-${slug}`, updatedAt, lead,
 });

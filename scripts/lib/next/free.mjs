@@ -151,6 +151,13 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
     if (m.writesContract) return null;
     for (const key of m.contract.filter(k => k !== c.key)) {
       if (done(key) || workOf(key, c.key)) continue;
+      // A canceled or archived card adds no contract, and an unknown one is a typo to fix, not a reason to wait: as in start.
+      const off = onMap.has(key) ? null : offMap.get(key);
+      if (!onMap.has(key) && !off) {
+        warnings.push({ key: c.key, kind: 'contract-unknown', message: `${c.key} uses the contract of ${key}, but Linear has no such card` });
+        continue;
+      }
+      if (off && (off.archivedAt || off.state?.type === 'canceled')) continue;
       const dir = onMap.has(key) ? repoOf(key) : null;
       const failures = [ghFailure(dir), gitFailure(dir), cardFailure(key)].filter(Boolean);
       if (failures.length) { uncertain.push(...failures.map(f => `${key}: ${f}`)); continue; }

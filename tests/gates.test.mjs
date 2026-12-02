@@ -418,6 +418,21 @@ test('a merged or done provider leaves no contract gate, and a card that writes 
   assert.match(gate.use, /build against the contract written in this card \("Contrato"\)/);
 });
 
+test('a contract of a canceled, archived or unknown card never holds the card', () => {
+  const off = state => classify({
+    cards: [BLOCKED], edges: [], offMap: new Map(state ? [['CRM-29', { key: 'CRM-29', title: 'web-repo: Card CRM-29', labels: [], attachments: [], description: '', ...state }]] : []),
+    descriptions: new Map([['CRM-94', CONTRACT]]), viewer: { id: 'me', name: 'Me' },
+    prs: { byKey: new Map(), failed: new Map(), failedFor: new Map() }, work: workWith(), config: CONFIG,
+  });
+  for (const state of [{ state: { name: 'Canceled', type: 'canceled' } }, { state: { name: 'Todo', type: 'unstarted' }, archivedAt: '2026-11-01T00:00:00Z' }]) {
+    assert.deepEqual(off(state).free.map(f => f.key), ['CRM-94'], JSON.stringify(state));
+  }
+  assert.equal(off({ state: { name: 'Todo', type: 'unstarted' } }).held[0].reason, 'contract-undefined');
+  const unknown = off(null);
+  assert.deepEqual(unknown.free.map(f => f.key), ['CRM-94']);
+  assert.deepEqual(unknown.warnings.filter(w => w.kind === 'contract-unknown').map(w => w.message), ['CRM-94 uses the contract of CRM-29, but Linear has no such card']);
+});
+
 test('a failed read that could hide the provider\'s work leaves the card free and unverified, as for any blocker', () => {
   const out = classifyContract({ prsFailed: new Map([['acme/web', 'gh pr list --repo acme/web failed (1): offline']]) });
   assert.match(out.free.find(f => f.key === 'CRM-94').unverified, /CRM-29: gh pr list --repo acme\/web failed/);
