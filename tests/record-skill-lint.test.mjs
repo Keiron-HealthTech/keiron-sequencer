@@ -31,3 +31,8 @@ test('the steps read first, dry-run, then write, and every exit code is listed',
   says('`impact: "gate"`');
   says('--from <sha>');
 });
+
+test('a gate is work outside the PR, never what the PR and GitHub already enforce', () => {
+  says('is something outside the PR that people must do or decide before merging or deploying');
+  says('**Never a gate:** a stacked base or retargeting it, reviews, CI, a rebase, or anything else the PR and GitHub already show and enforce.');
+});

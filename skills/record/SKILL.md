@@ -3,7 +3,8 @@ name: record
 description: >
   Keep one card's spike record and its Linear agent notes in step with what its
   PR builds, right after the PR is pushed: the session states the cases,
-  decisions, open decisions (gate for what holds the merge or deploy today),
+  decisions, open decisions (gate for what people must do outside the PR
+  before merging or deploying),
   findings and the Spanish notes; the record CLI takes the patch and size from
   the card's own commits, replaces the record (the old one goes to history) and
   replaces only the card's agent notes block. Comments and new cards come back
@@ -67,8 +68,9 @@ Gather these, from what was actually built and not from the old spike:
 
 - **The diff of the card's commits.** Run the command from `diff`.
 - **The PR description,** `gh pr view --json body`. Take the section on deploys
-  and external dependencies. Every step there that must happen before merging
-  or deploying is a gate.
+  and external dependencies. A step there that people must do outside the PR
+  before merging or deploying is a gate; a merge order or a stacked base is
+  not (see `openDecisions` below).
 - **The decisions in this conversation:** what was chosen and why, and what
   was dropped from the spike's plan.
 - **The live record and the current block.** Keep each item that still holds,
@@ -103,9 +105,12 @@ Write the input as JSON in the scratchpad, never in the repo:
   differently. If the build contradicts an answer, ask the user. Never reopen
   one on your own.
 - **openDecisions:** only what is still open.
-  - **`impact: "gate"`** is what holds the merge or the deploy today:
-    infrastructure to create, variables to set, an approval. It never blocks
-    starting the card.
+  - **`impact: "gate"`** is something outside the PR that people must do or
+    decide before merging or deploying: infrastructure to create, a variable
+    to set, an approval, a rollout choice. It never blocks starting the card.
+  - **Never a gate:** a stacked base or retargeting it, reviews, CI, a rebase,
+    or anything else the PR and GitHub already show and enforce. An order
+    with another card is a blocks relation, not an open decision.
   - **`design` and `detail`** are for questions the build left open.
   - **Defaults:** `status` is `open`, `owner` is `people`, `eliminated` is `[]`
     and `ref` is `linear:<CARD>`.
