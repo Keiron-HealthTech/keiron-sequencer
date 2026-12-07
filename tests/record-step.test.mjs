@@ -141,7 +141,7 @@ function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pac
     decisions: [{ text: 'The thing lives in src/thing.js.', es: 'La cosa vive en src/thing.js.' }],
     findings: [],
     priorFindings: [{ text: 'The spike guessed a secret in serverless.yml.', outcome: 'wrong', ref: 'patch' }],
-    openDecisions: [{ text: 'Doppler holds THING_URL in every environment.', impact: 'gate', es: 'Doppler tiene THING_URL en cada ambiente.' }],
+    openDecisions: [{ text: 'Doppler holds THING_URL in every environment.', impact: 'gate', evidence: 'src/thing.js reads process.env.THING_URL at boot.', es: 'Doppler tiene THING_URL en cada ambiente.' }],
     drafts: { comments: [{ card: CARD, text: 'El alcance cambió: ahora usa Doppler.' }] },
     ...input,
   };
@@ -334,6 +334,37 @@ test('an input with no decisions list is refused with exit 4, not an internal er
   }
 });
 
+test('a gate with no evidence is refused with exit 4; an open question needs none', async () => {
+  const unverified = setup({ input: { openDecisions: [{ text: 'The frontend could break on the hidden object.', impact: 'gate', es: 'El front podría romperse.' }] } });
+  try {
+    const r = await unverified.cli('--write');
+    assert.equal(r.code, 4, r.stderr);
+    assert.match(r.stderr, /openDecisions\[0\]\.evidence/);
+    assert.equal(unverified.linear.mutations.length, 0);
+  } finally {
+    unverified.dispose();
+  }
+  const question = setup({ input: { openDecisions: [{ text: 'Which retention period applies is open.', impact: 'detail', es: 'Qué retención aplica está abierto.' }] } });
+  try {
+    const r = await question.cli();
+    assert.equal(r.code, 0, r.stderr);
+  } finally {
+    question.dispose();
+  }
+});
+
+test('a gate keeps its evidence in the record', async () => {
+  const s = setup();
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    const record = JSON.parse(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'));
+    assert.equal(record.openDecisions[0].evidence, 'src/thing.js reads process.env.THING_URL at boot.');
+  } finally {
+    s.dispose();
+  }
+});
+
 test('a Linear write that fails leaves the record written, and the next run writes only Linear', async () => {
   const s = setup({ failOn: { op: 'DescriptionUpdate', as: 'http500' } });
   try {
@@ -453,7 +484,7 @@ test('usage errors exit 2 and a missing Linear key exits 3', async () => {
 });
 
 test('a gate on a card the card ships after is refused with exit 4 before any write', async () => {
-  const gate = { text: 'Deploy ABC-1 before this card.', impact: 'gate', ref: 'linear:ABC-1', es: 'Desplegar ABC-1 antes de esta tarjeta.' };
+  const gate = { text: 'Deploy ABC-1 before this card.', impact: 'gate', ref: 'linear:ABC-1', evidence: 'src/thing.js calls the route ABC-1 adds.', es: 'Desplegar ABC-1 antes de esta tarjeta.' };
   for (const description of [`${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, `${PEOPLE_TEXT}\n\nSale después de ABC-1.`]) {
     const s = setup({ description, input: { openDecisions: [gate] } });
     try {
@@ -470,8 +501,8 @@ test('a gate on a card the card ships after is refused with exit 4 before any wr
 
 test('a gate on the card itself or an unrelated card, or a design question on a card it ships after, is kept', async () => {
   const s = setup({ input: { openDecisions: [
-    { text: 'Doppler holds THING_URL in every environment.', impact: 'gate', es: 'Doppler tiene THING_URL en cada ambiente.' },
-    { text: 'Ops grants the field right first.', impact: 'gate', ref: 'linear:ABC-7', es: 'Ops otorga primero el permiso del campo.' },
+    { text: 'Doppler holds THING_URL in every environment.', impact: 'gate', evidence: 'src/thing.js reads process.env.THING_URL at boot.', es: 'Doppler tiene THING_URL en cada ambiente.' },
+    { text: 'Ops grants the field right first.', impact: 'gate', ref: 'linear:ABC-7', evidence: 'src/thing.js checks the field right.', es: 'Ops otorga primero el permiso del campo.' },
     { text: 'Should the chip reuse what ABC-1 adds?', impact: 'design', ref: 'linear:ABC-1', es: '¿El chip reutiliza lo que agrega ABC-1?' },
   ] } });
   try {

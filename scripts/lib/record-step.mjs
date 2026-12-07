@@ -201,7 +201,12 @@ export const sameRecord = (live, next, samePatches) => Boolean(live) && samePatc
 
 export const validateBuilt = record => validateRecord(record);
 
-export const checkStepNotes = notes => checkNotes(notes);
+export const checkStepNotes = notes => [
+  ...checkNotes(notes),
+  ...(Array.isArray(notes.openDecisions) ? notes.openDecisions : []).flatMap((d, i) => (isObject(d) && d.impact === 'gate' && !isText(d.evidence)
+    ? [`notes.openDecisions[${i}].evidence: a gate needs the file read, command or query run that shows its outcome`]
+    : [])),
+];
 
 const NOTE_KINDS = [['case', 'cases', 'c'], ['decision', 'decisions', 'd'], ['openDecision', 'openDecisions', 'o']];
 const sourceOf = (kind, item) => (kind === 'case' ? caseSource(item) : textSource(item));

@@ -41,3 +41,10 @@ test('a gate on a card the card ships after is dropped, not kept word for word',
   says('Drop a live gate that only waits on one of them (deploy it or merge it first), even when the spike wrote it: never keep it word for word.');
   says('The CLI refuses a gate whose `ref` is `linear:<one of them>`.');
 });
+
+test('a gate states a traced consequence, with its evidence, or it is not recorded', () => {
+  says('A gate states what is known to happen, not what might.');
+  says('Every gate carries `evidence`');
+  says('Never record an unverified claim as a gate');
+  says('nor as a `design` or `detail` question or a finding');
+});

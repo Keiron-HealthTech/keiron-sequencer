@@ -228,6 +228,7 @@ function validateOpenDecisions(list, c) {
     if ('impact' in item) c.oneOf(item.impact, OPEN_DECISION_IMPACTS, `${path}.impact`);
     if ('status' in item) c.oneOf(item.status, OPEN_DECISION_STATUSES, `${path}.status`);
     if ('owner' in item) c.oneOf(item.owner, OPEN_DECISION_OWNERS, `${path}.owner`);
+    if ('evidence' in item) c.text(item.evidence, `${path}.evidence`);
     if ('eliminated' in item) {
       c.items(item.eliminated, `${path}.eliminated`, (e, at) => {
         if (!c.object(e, at)) return;
@@ -393,7 +394,7 @@ const ORDER = {
   against: ['repoDir', 'kind', 'pr', 'branch', 'sha'],
   verdict: ['id', 'verdict', 'card'],
   proposal: ['text', 'why'],
-  openDecision: ['text', 'impact', 'status', 'owner', 'eliminated', 'ref'],
+  openDecision: ['text', 'impact', 'status', 'owner', 'eliminated', 'evidence', 'ref'],
   eliminated: ['option', 'why'],
   finding: ['kind', 'text', 'ref', 'contradicts'],
   packAnswer: ['id', 'now', 'kept', 'reopened'],

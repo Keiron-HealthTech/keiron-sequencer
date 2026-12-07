@@ -341,11 +341,15 @@ test('openDecisions is optional; each item has non-empty text and, when present,
   const ok = [{ text: 'Which flag gates the new path is a guess.' }, { ref: 'linear:CRM-1', text: 'Retention period is unconfirmed.' }];
   assert.deepEqual(validateRecord({ ...FULL, openDecisions: ok }), []);
   assert.deepEqual(Object.keys(canonicalRecord({ ...FULL, openDecisions: ok }).openDecisions[1]), ['text', 'ref']);
+  const gates = [{ text: 'A spike gate.', impact: 'gate' }, { ref: 'linear:CRM-1', evidence: 'src/a.js reads it.', impact: 'gate', text: 'A traced gate.' }];
+  assert.deepEqual(validateRecord({ ...FULL, openDecisions: gates }), []);
+  assert.deepEqual(Object.keys(canonicalRecord({ ...FULL, openDecisions: gates }).openDecisions[1]), ['text', 'impact', 'evidence', 'ref']);
   const table = [
     [{ text: '' }, '$.openDecisions[0].text'],
     [{ ref: 'linear:CRM-1' }, '$.openDecisions[0].text'],
     [{ text: 'x', ref: 'see the card' }, '$.openDecisions[0].ref'],
     [{ text: 'x', ref: null }, '$.openDecisions[0].ref'],
+    [{ text: 'x', impact: 'gate', evidence: '' }, '$.openDecisions[0].evidence'],
     ['x', '$.openDecisions[0]'],
   ];
   for (const [item, expected] of table) {

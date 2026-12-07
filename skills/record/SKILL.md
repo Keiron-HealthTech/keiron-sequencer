@@ -69,8 +69,22 @@ Gather these, from what was actually built and not from the old spike:
 - **The diff of the card's commits.** Run the command from `diff`.
 - **The PR description,** `gh pr view --json body`. Take the section on deploys
   and external dependencies. A step there that people must do outside the PR
-  before merging or deploying is a gate; a merge order or a stacked base is
-  not (see `openDecisions` below).
+  before merging or deploying is a candidate gate; a merge order or a stacked
+  base is not (see `openDecisions` below).
+- **The evidence for each candidate gate,** new or kept from the live record,
+  spike-made ones included. A gate states what is known to happen, not what
+  might. Trace it in what it depends on, in this session:
+  - a consequence in another repo (the frontend, a consumer): read the code
+    that consumes it at the latest default branch (`origin/development` for
+    crm-frontend) and write what happens, where, in which file;
+  - a flag: run the `flag-state` skill and quote its result;
+  - infrastructure, a variable or a permission: check that it is needed and
+    not already in place.
+  Hedged wording ("could", "might", "may break", "has to handle") with no
+  traced outcome is not a gate. Never record an unverified claim as a gate,
+  nor as a `design` or `detail` question or a finding: tell the user what you
+  could not verify and ask. A question that names what is unknown, with no
+  guessed outcome, may stay open.
 - **The decisions in this conversation:** what was chosen and why, and what
   was dropped from the spike's plan.
 - **The live record and the current block.** Keep each item that still holds,
@@ -89,7 +103,7 @@ Write the input as JSON in the scratchpad, never in the repo:
   "decisions": [{ "text": "… and why, with the evidence", "es": "…" }],
   "findings": [{ "kind": "risk", "text": "…" }],
   "priorFindings": [{ "text": "<a finding of the live record that no longer holds, word for word>", "outcome": "resolved" }],
-  "openDecisions": [{ "text": "…", "impact": "gate", "owner": "people", "es": "…" }],
+  "openDecisions": [{ "text": "…", "impact": "gate", "owner": "people", "evidence": "…", "es": "…" }],
   "piiInLogs": [],
   "drafts": { "comments": [{ "card": "CRM-…", "text": "…" }], "newCards": [{ "title": "…", "description": "…" }] }
 }
@@ -117,6 +131,10 @@ Write the input as JSON in the scratchpad, never in the repo:
     card gate. Drop a live gate that only waits on one of them (deploy it or
     merge it first), even when the spike wrote it: never keep it word for
     word. The CLI refuses a gate whose `ref` is `linear:<one of them>`.
+  - Every gate carries `evidence`: the file read and what it does, or the
+    command or query run and its result. The CLI refuses a gate without it
+    (exit 4). The `text` and `es` state the traced outcome; file paths stay
+    in `evidence`.
   - **`design` and `detail`** are for questions the build left open.
   - **Defaults:** `status` is `open`, `owner` is `people`, `eliminated` is `[]`
     and `ref` is `linear:<CARD>`.
@@ -171,12 +189,15 @@ input writes nothing.
 
 ## Step 5: Report
 
-In three or four lines:
+In a few lines:
 
 - the card and the commits used;
 - what changed in the record (or that nothing did);
 - whether the block was written and verified;
-- the backup path.
+- the backup path;
+- each candidate gate left out because it could not be verified, with what
+  is missing, and the question for the user. Under push-pr, write the rest
+  and leave that item out until the user answers.
 
 Then show each draft as plain text, ready to paste, and say that nothing was
 sent.

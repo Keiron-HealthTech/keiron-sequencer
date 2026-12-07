@@ -259,7 +259,11 @@ reports nothing; run it again.
      `design` makes the verdict SDD. Tag it `gate` when it is a rollout
      precondition rather than a question about what to build: finding the
      owner of a caller, granting a permission, waiting for log-mode data
-     before enforcing. A gate blocks merging or deploying the card, never
+     before enforcing. Tag it `gate` only once traced: read what it
+     depends on (the consuming code, the flag with the `flag-state` skill,
+     the infrastructure) and write what you read in `evidence`. A claim the spike
+     cannot trace stays a `detail` question saying what is unknown, never a
+     gate. A gate blocks merging or deploying the card, never
      building it, so it counts toward no verdict, route or pack question;
      /keiron-sequencer:next and /keiron-sequencer:start show it as a
      condition to clear before merge or deploy. Never write a gate that only
