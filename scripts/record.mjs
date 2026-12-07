@@ -3,10 +3,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fail, isEntry, ok, parseArgs, redacted } from './lib/cli.mjs';
+import { restatedGates } from './lib/gates.mjs';
 import { readBack } from './lib/harvest-apply.mjs';
 import { canonicalJson, descriptionHash, replaceNotesBlock, validateNotes } from './lib/harvest.mjs';
 import { fetchIssueState, fetchStartIssue, readLinearKey } from './lib/linear-fetch.mjs';
 import { updateDescription } from './lib/linear-write.mjs';
+import { markers } from './lib/next/text.mjs';
 import { packStale, readPack } from './lib/packs.mjs';
 import { validateRecord } from './lib/record.mjs';
 import {
@@ -115,11 +117,12 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   }
   const commitsOut = { from: commits.from, head: commits.head, chosenBy: commits.chosenBy, list: commits.commits.map(c => ({ sha: c.sha, subject: c.subject })) };
   const pack = readPack(home, slug, card);
+  const shipsAfter = markers(issue.description).after;
   // With no input the step only reads: what the session needs to write one.
   if (!flags.input) {
     const pick = (list, ...keys) => (list ?? []).map(x => Object.fromEntries(keys.filter(k => k in x).map(k => [k, x[k]])));
     return {
-      status: 'needs-input', card, slug, title: issue.title, commits: commitsOut,
+      status: 'needs-input', card, slug, title: issue.title, commits: commitsOut, shipsAfter,
       diff: `git -C ${cwd} diff ${commits.from} ${commits.head}`,
       live: live && {
         origin: live.origin, spikedAt: live.spikedAt,
@@ -149,6 +152,8 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   const { notes: given, given: es, drafts } = normalizeInput(input, { card, patchRef: `patch:${patchName}` });
   const noteErrors = checkStepNotes(given);
   if (noteErrors.length) throw stop(4, ...noteErrors);
+  const restated = restatedGates(given.openDecisions, shipsAfter);
+  if (restated.length) throw stop(4, ...restated);
   const carried = carryPackAnswers(given, { card, answers: answeredOf(pack) });
   const prior = priorFindingsFor(live, carried.notes);
   const errors = [...carried.errors, ...prior.errors];

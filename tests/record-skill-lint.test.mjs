@@ -36,3 +36,8 @@ test('a gate is work outside the PR, never what the PR and GitHub already enforc
   says('is something outside the PR that people must do or decide before merging or deploying');
   says('**Never a gate:** a stacked base or retargeting it, reviews, CI, a rebase, or anything else the PR and GitHub already show and enforce.');
 });
+
+test('a gate on a card the card ships after is dropped, not kept word for word', () => {
+  says('Drop a live gate that only waits on one of them (deploy it or merge it first), even when the spike wrote it: never keep it word for word.');
+  says('The CLI refuses a gate whose `ref` is `linear:<one of them>`.');
+});

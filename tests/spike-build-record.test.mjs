@@ -215,3 +215,21 @@ test('new notes without impact are refused with notes.openDecisions[i].impact', 
   assert.ok(checkNotes({ ...notes, openDecisions: open }).includes('notes.openDecisions[1].impact: required (design, detail or gate)'), checkNotes({ ...notes, openDecisions: open }).join('; '));
   assert.deepEqual(checkNotes({ ...notes, openDecisions: [open[0]] }), []);
 });
+
+test('end refuses a gate on a card the card ships after and writes nothing', async () => {
+  const { deps, home, dataDir, at } = spikeFixture({ issues: [issue('CRM-1', { description: 'Sale después de CRM-9.' })] });
+  const { runId } = JSON.parse((await run(['begin', PROJECT_URL], deps)).stdout);
+  const dir = join(home, SLUG, 'runs', runId);
+  at('2026-11-10T10:01:00.000Z');
+  await run(['next'], deps);
+  const tree = JSON.parse((await run(['tree', 'backend'], deps)).stdout).path;
+  writeFileSync(join(tree, 'README.md'), 'changed\n');
+  mkdirSync(join(dir, 'notes'), { recursive: true });
+  const gate = { text: 'Deploy CRM-9 first.', impact: 'gate', status: 'open', owner: 'people', eliminated: [], ref: 'linear:CRM-9' };
+  writeFileSync(join(dir, 'notes', 'CRM-1.json'), JSON.stringify({ ...notes, openDecisions: [gate] }));
+  at('2026-11-10T10:05:00.000Z');
+  const r = await run(['end', 'CRM-1'], deps);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /notes\.openDecisions\[0\] \("Deploy CRM-9 first\."\) is a gate on CRM-9, which the card already ships after/);
+  assert.deepEqual([walk(join(dir, 'patches')), walk(dataDir)], [[], []]);
+});

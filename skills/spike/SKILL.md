@@ -262,7 +262,9 @@ reports nothing; run it again.
      before enforcing. A gate blocks merging or deploying the card, never
      building it, so it counts toward no verdict, route or pack question;
      /keiron-sequencer:next and /keiron-sequencer:start show it as a
-     condition to clear before merge or deploy.
+     condition to clear before merge or deploy. Never write a gate that only
+     waits on a card this card ships after ("Sale después de"): that is
+     already a card gate, and `end` refuses it.
    - Before recording a `reorder` finding, compare the two cards' milestones:
      milestones are delivered in order, so a reorder that would make a card
      wait on one in a later milestone is recorded as a milestone question

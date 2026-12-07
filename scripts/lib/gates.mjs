@@ -20,3 +20,13 @@ export function splitGates(edges, ctx) {
   }
   return { code, gates };
 }
+
+// after: markers(description).after of the card the open decisions belong to.
+export function restatedGates(openDecisions, after, path = 'openDecisions') {
+  if (!Array.isArray(openDecisions) || !after?.length) return [];
+  return openDecisions.flatMap((d, i) => {
+    const key = d?.impact === 'gate' && typeof d.ref === 'string' ? /^linear:([A-Z]+-\d+)$/.exec(d.ref)?.[1] : null;
+    if (!key || !after.includes(key)) return [];
+    return [`${path}[${i}] ("${d.text}") is a gate on ${key}, which the card already ships after: drop it, the card gate for ${key} already covers it`];
+  });
+}

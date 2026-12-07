@@ -75,7 +75,8 @@ Gather these, from what was actually built and not from the old spike:
   was dropped from the spike's plan.
 - **The live record and the current block.** Keep each item that still holds,
   word for word, so its Spanish text is reused. Rewrite or drop each item
-  the build changed.
+  the build changed. Drop a live gate that only waits on a card listed in
+  `shipsAfter` (see `openDecisions` below).
 
 ## Step 3: Write the input
 
@@ -111,6 +112,11 @@ Write the input as JSON in the scratchpad, never in the repo:
   - **Never a gate:** a stacked base or retargeting it, reviews, CI, a rebase,
     or anything else the PR and GitHub already show and enforce. An order
     with another card is a blocks relation, not an open decision.
+  - **A card it ships after is already a gate.** `shipsAfter` lists the cards
+    the description says the card ships after; next and start show each as a
+    card gate. Drop a live gate that only waits on one of them (deploy it or
+    merge it first), even when the spike wrote it: never keep it word for
+    word. The CLI refuses a gate whose `ref` is `linear:<one of them>`.
   - **`design` and `detail`** are for questions the build left open.
   - **Defaults:** `status` is `open`, `owner` is `people`, `eliminated` is `[]`
     and `ref` is `linear:<CARD>`.
@@ -153,7 +159,7 @@ When the dry run is clean, run the same command with `--write`.
 | 1 | Linear or an internal error |
 | 2 | Usage |
 | 3 | No Linear key (`LINEAR_API_KEY` or `~/.config/keiron-planner/linear.key`) |
-| 4 | Invalid input, missing translations, or commits that cannot be picked. Nothing was written |
+| 4 | Invalid input, a gate on a card it ships after, missing translations, or commits that cannot be picked. Nothing was written |
 | 5 | Refused: the card is in another project, the description has two blocks or an unterminated one, or the card changed while recording. Nothing was written to Linear |
 | 6 | Unverified: Linear did not show the block, or the rest of the description changed. The backup has the old block |
 

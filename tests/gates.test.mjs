@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { caseSource, computePlan, renderNotesBlock, textSource } from '../scripts/lib/harvest.mjs';
 import { gateWork } from '../scripts/lib/gate-work.mjs';
+import { restatedGates } from '../scripts/lib/gates.mjs';
 import { classify } from '../scripts/lib/next/free.mjs';
 import { markers } from '../scripts/lib/next/text.mjs';
 import { draftPack } from '../scripts/lib/packs.mjs';
@@ -479,4 +480,18 @@ test('a deploy or gate edge writes "Sale después de" into the blocked card\'s o
 test('a code edge writes no marker', () => {
   const r = harvestPlan('code', []);
   assert.deepEqual(r.plan.ops.filter(op => op.type === 'notes.replace'), []);
+});
+
+test('restatedGates names only a gate whose ref is a card the card ships after', () => {
+  const list = [
+    { text: 'a', impact: 'gate', ref: 'linear:CRM-1' },
+    { text: 'b', impact: 'gate', ref: 'linear:CRM-2' },
+    { text: 'c', impact: 'design', ref: 'linear:CRM-1' },
+    { text: 'd', impact: 'gate', ref: 'patch:app/x.patch' },
+  ];
+  assert.deepEqual(restatedGates(list, ['CRM-1'], 'notes.openDecisions'), [
+    'notes.openDecisions[0] ("a") is a gate on CRM-1, which the card already ships after: drop it, the card gate for CRM-1 already covers it',
+  ]);
+  assert.deepEqual(restatedGates(list, []), []);
+  assert.deepEqual(restatedGates(undefined, ['CRM-1']), []);
 });

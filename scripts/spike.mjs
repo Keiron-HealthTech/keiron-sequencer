@@ -4,6 +4,8 @@ import { run as respike } from './respike.mjs';
 import { basename, join, resolve } from 'node:path';
 import { fail, failed, isEntry, lines, ok, parseArgs, redacted } from './lib/cli.mjs';
 import { analyzeProject } from './lib/graph.mjs';
+import { restatedGates } from './lib/gates.mjs';
+import { markers } from './lib/next/text.mjs';
 import { fetchDescriptions, fetchProject, fetchProjectMap, parseProjectRef, readLinearKey } from './lib/linear-fetch.mjs';
 import { tracksOf } from './lib/spike/tracks.mjs';
 import { withCheckSlot } from './lib/spike/checks.mjs';
@@ -1139,7 +1141,10 @@ async function end(args, { home, dataDir, now, git, transcripts, runSetup, lock,
     if (state.tracks[trackId].current?.card !== card) return { result: notInProgress(card) };
     const notesFile = flags.notes ?? join(dir, 'notes', `${card}.json`);
     const notes = readNotes(notesFile);
-    const noteErrors = [...checkNotes(notes), ...checkPackAnswers(notes, { card, answers: state.cards[card].packAnswers ?? [] })];
+    const noteErrors = [
+      ...checkNotes(notes), ...checkPackAnswers(notes, { card, answers: state.cards[card].packAnswers ?? [] }),
+      ...restatedGates(notes.openDecisions, markers(state.plan.cards[card].description ?? '').after, 'notes.openDecisions'),
+    ];
     if (noteErrors.length) return { result: fail(1, `the notes for ${card} are invalid:`, ...noteErrors) };
     return { dir, state, trackId, notesFile, notes };
   }, lock);

@@ -451,3 +451,46 @@ test('usage errors exit 2 and a missing Linear key exits 3', async () => {
   assert.equal((await run(['nope', CARD, '--input', 'x', '--repo', 'app'], { env: { LINEAR_API_KEY: 'lin_api_0123456789abcdef0123456789abcdef' } })).code, 2);
   assert.equal((await run([SLUG, CARD, '--input', 'x', '--repo', 'app'], { env: {}, keyFile: '/nonexistent/key' })).code, 3);
 });
+
+test('a gate on a card the card ships after is refused with exit 4 before any write', async () => {
+  const gate = { text: 'Deploy ABC-1 before this card.', impact: 'gate', ref: 'linear:ABC-1', es: 'Desplegar ABC-1 antes de esta tarjeta.' };
+  for (const description of [`${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, `${PEOPLE_TEXT}\n\nSale después de ABC-1.`]) {
+    const s = setup({ description, input: { openDecisions: [gate] } });
+    try {
+      const r = await s.cli('--write');
+      assert.equal(r.code, 4, r.stderr);
+      assert.match(r.stderr, /openDecisions\[0\] \("Deploy ABC-1 before this card\."\) is a gate on ABC-1, which the card already ships after: drop it/);
+      assert.equal(existsSync(join(s.dir, 'runs')), false);
+      assert.equal(s.linear.mutations.length, 0);
+    } finally {
+      s.dispose();
+    }
+  }
+});
+
+test('a gate on the card itself or an unrelated card, or a design question on a card it ships after, is kept', async () => {
+  const s = setup({ input: { openDecisions: [
+    { text: 'Doppler holds THING_URL in every environment.', impact: 'gate', es: 'Doppler tiene THING_URL en cada ambiente.' },
+    { text: 'Ops grants the field right first.', impact: 'gate', ref: 'linear:ABC-7', es: 'Ops otorga primero el permiso del campo.' },
+    { text: 'Should the chip reuse what ABC-1 adds?', impact: 'design', ref: 'linear:ABC-1', es: '¿El chip reutiliza lo que agrega ABC-1?' },
+  ] } });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    const record = JSON.parse(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'));
+    assert.deepEqual(record.openDecisions.map(d => d.ref), ['linear:ABC-2', 'linear:ABC-7', 'linear:ABC-1']);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('the read-only step names the cards the card ships after', async () => {
+  const s = setup();
+  try {
+    const r = await run([SLUG, CARD, '--repo', 'app'], { env: KEYED, fetchImpl: s.linear.fetchImpl, now: () => NOW, home: s.home });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(parse(r).shipsAfter, ['ABC-1']);
+  } finally {
+    s.dispose();
+  }
+});
