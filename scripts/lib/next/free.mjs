@@ -81,7 +81,7 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
   };
 
   function ownReason(c, own) {
-    const m = markers(describe(c.key));
+    const m = markers(describe(c.key), c.key);
     if (c.labels.some(l => String(l).toLowerCase() === 'discovery')) return { reason: 'excluded', detail: 'Discovery' };
     if (m.noPr) return { reason: 'excluded', detail: 'No lleva PR' };
     const open = own.filter(isOpen);
@@ -128,7 +128,7 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
   // never a blocker, so the card starts from the default. Each card gate says where the blocker's work is; a contract gate
   // also says how the card uses it.
   function gatesOf(c, otherRepo) {
-    const m = markers(describe(c.key));
+    const m = markers(describe(c.key), c.key);
     const cardsAfter = [...new Set([...m.after, ...otherRepo])];
     return [
       ...cardsAfter.filter(key => key !== c.key && !done(key)).map(key => {
@@ -147,7 +147,7 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
   // branch, a local branch or worktree), or it is merged or done, or the card writes the contract out. A failed read that could
   // hide the provider's work leaves the card free and unverified, as for any blocker.
   function undefinedContract(c, uncertain) {
-    const m = markers(describe(c.key));
+    const m = markers(describe(c.key), c.key);
     if (m.writesContract) return null;
     for (const key of m.contract.filter(k => k !== c.key)) {
       if (done(key) || workOf(key, c.key)) continue;
@@ -171,7 +171,7 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
   // otherRepo collects the blockers whose work is all in other repos than the card's: gates, not blockers.
   function blockersOf(c, cardDir, uncertain, otherRepo) {
     const out = [];
-    const after = new Set(markers(describe(c.key)).after);
+    const after = new Set(markers(describe(c.key), c.key).after);
     for (const key of blockerKeys(c).filter(k => !after.has(k))) {
       const mapCard = onMap.get(key);
       const off = mapCard ? null : offMap.get(key);
@@ -252,10 +252,10 @@ export function classify({ cards, edges, critical = [], criticalTies = [], offMa
       milestone: c.milestone, milestoneOrder: c.milestoneOrder, deadline: c.deadline, deadlineFrom: c.deadlineFrom,
       dueDate: c.dueDate, milestoneTargetDate: c.milestoneTargetDate, due: c.due,
       critical: onPath.has(c.key), downstream: c.downstream ?? 0, size: c.size ?? null, estimate: c.estimate ?? null,
-      deferrable: markers(describe(c.key)).deferrable,
+      deferrable: markers(describe(c.key), c.key).deferrable,
       base: settled ? { kind: base.kind, ref: base.ref, pr: base.pr, costs: base.costs } : null,
       textBlockers: blockers.filter(b => b.textOnly).map(b => b.key),
-      checks: markers(describe(c.key)).qaLive.map(k => `${k} must be live in QA`),
+      checks: markers(describe(c.key), c.key).qaLive.map(k => `${k} must be live in QA`),
       gates: gatesOf(c, otherRepo),
       unverified: uncertain.length ? uncertain.join('; ') : null,
     });

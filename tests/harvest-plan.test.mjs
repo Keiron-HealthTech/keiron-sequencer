@@ -390,7 +390,7 @@ test('a pair with a completed card, or whose records do not name each other, nee
 
 test('an order note is written into both cards\' notes, also for a card with no record or outside the notes list', () => {
   const w = world(['CRM-1', 'CRM-2', 'CRM-3'], [], { descriptions: { 'CRM-1': 'Texto.', 'CRM-2': 'Texto.', 'CRM-3': 'Texto.' } });
-  const order = 'Si CRM-1 llega primero, CRM-2 usa su servicio; si no, CRM-1 cambia CRM-2 al servicio.';
+  const order = 'Si CRM-1 llega primero, CRM-3 usa su servicio; si no, CRM-1 cambia CRM-3 al servicio.';
   const r = plan({ notes: ['CRM-1'], rejected: [{ from: 'CRM-1', to: 'CRM-3', reason: 'preference', order }] }, w,
     { records: RECORDS, notes: translated('CRM-1') });
   assert.deepEqual(r.refusals, []);
@@ -402,6 +402,19 @@ test('an order note is written into both cards\' notes, also for a card with no 
   ].join('\n'));
   assert.equal(blocks['CRM-3'], ['+++ Notas del agente', '', '**Orden con otras tarjetas**', '', `- **CRM-1.** ${order}`, '', '+++'].join('\n'));
   assert.equal(r.plan.ops.find(op => op.card === 'CRM-3').evidence, 'order: CRM-1');
+});
+
+test('an order note that speaks of a third card or uses an order phrase is refused, never written into either card', () => {
+  const w = world(['CRM-1', 'CRM-2', 'CRM-3', 'CRM-4']);
+  const third = 'CRM-2 no depende de CRM-1: lee solo la tabla vieja. La otra mitad (CRM-3) sale después de CRM-1 y CRM-4.';
+  const r = plan({ rejected: [{ from: 'CRM-1', to: 'CRM-2', reason: 'rollout', order: third }] }, w);
+  assert.equal(r.plan, null);
+  assert.deepEqual(r.refusals.map(x => [x.kind, x.from, x.to]), [['order-note-scope', 'CRM-1', 'CRM-2']]);
+  assert.match(r.refusals[0].message, /^rejected\[0\]\.order names CRM-3, CRM-4, which is neither CRM-1 nor CRM-2 and uses an order phrase next reads \("sale después de CRM-1 y CRM-4"\): say only why CRM-1 and CRM-2 need no relation/);
+  const gate = plan({ removals: [{ from: 'CRM-1', to: 'CRM-2', reason: 'stale', order: 'Sale después de CRM-1: no necesita su código.' }] }, w);
+  assert.deepEqual(gate.refusals.map(x => x.kind), ['order-note-scope'], 'a pair left with no relation has no gate to write');
+  const fine = plan({ rejected: [{ from: 'CRM-1', to: 'CRM-2', reason: 'rollout', order: 'CRM-2 no depende de CRM-1: lee solo la tabla vieja.' }] }, w);
+  assert.deepEqual(fine.refusals, []);
 });
 
 test('a rejected pair that a chain of relations already orders needs no order note', () => {

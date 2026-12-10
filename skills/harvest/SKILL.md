@@ -127,7 +127,11 @@ entry an `order`: one Spanish line saying what each card does if the other
 lands first ("Si CRM-3887 llega primero, CRM-4070 usa su servicio; si no,
 CRM-3887 pasa updateDeal al servicio."). The plan writes it into both cards'
 agent notes, under **Orden con otras tarjetas**, even for a card outside
-`notes`. When a named decision is spike bookkeeping (how a patch was
+`notes`. The line speaks only of the pair: it names no third card and uses
+none of the phrases next, start and record read as an order (sale después
+de, usa el contrato de, depende de, espera a, necesita, bloquea, habilita),
+or the plan refuses it as `order-note-scope`. Another card's order goes in
+that card's own entry. When a named decision is spike bookkeeping (how a patch was
 replayed), fix the record instead. Removing an `order` later does not clear
 the line from a card with no record: edit that block by hand.
 
@@ -238,7 +242,7 @@ stdout is one JSON line: `{status, plan, review, hash, counts, refusals}`.
 - **Exit 3**: no usable key. Tell the user where the CLI looks; never ask them
   to paste the key into the chat.
 - **Exit 4**: plan refused: invalid input, a conflict, a cycle that a planned
-  add closes, `backward-milestone`, `redundant`, `cross-repo-code`, `unordered-reference`, `unaddressed-reference`, or `needs-translation`. No `plan.json` is
+  add closes, `backward-milestone`, `redundant`, `cross-repo-code`, `unordered-reference`, `order-note-scope`, `unaddressed-reference`, or `needs-translation`. No `plan.json` is
   written (a stale one is removed); `plan.md` lists the refusals. Fix the input and plan again; take a
   `backward-milestone` to the user first.
 

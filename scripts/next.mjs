@@ -122,7 +122,7 @@ function analyze({ raw, descriptions }, data) {
   const mapText = new Map([...descriptions].filter(([k]) => onMap.has(k)));
   const textFrom = textEdges(mapText).filter(e => onMap.has(e.to) && !onMap.has(e.from)).map(e => e.from);
   // A card named only in a "Sale después de" or "Usa el contrato de" line is a gate: next needs its state and PRs too.
-  const afterFrom = [...mapText.values()].flatMap(d => markers(d).after).filter(k => !onMap.has(k));
+  const afterFrom = [...mapText].flatMap(([k, d]) => markers(d, k).after).filter(k => !onMap.has(k));
   const offMapKeys = [...new Set([...a.cards.flatMap(c => c.offMapBlockers), ...textFrom, ...afterFrom])].sort();
   return { analyzed: { ...a, records }, offMapKeys };
 }
@@ -161,7 +161,7 @@ function render({ read, analyzed: a, offMap, now, config, gh, git, listDir, defa
   const descriptions = new Map([...[...read.descriptions].filter(([k]) => onMap.has(k)), ...[...offMap].map(([k, v]) => [k, v.description])]);
   // A linked PR matters only for a card that could be free, or for one that blocks such a card.
   const startable = new Set(open.filter(c => STARTABLE.has(c.statusType)).map(c => c.key));
-  const gating = [...startable].flatMap(k => markers(descriptions.get(k)).after.map(from => ({ from, to: k })));
+  const gating = [...startable].flatMap(k => markers(descriptions.get(k), k).after.map(from => ({ from, to: k })));
   const blocking = [...a.edges, ...textEdges(descriptions), ...gating].filter(e => startable.has(e.to)).map(e => e.from);
   const needed = new Set([...startable, ...blocking]);
   const attachments = new Map([

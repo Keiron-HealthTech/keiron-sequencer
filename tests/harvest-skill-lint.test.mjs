@@ -92,6 +92,7 @@ test('a backward-milestone refusal goes to the user, and an unblocked pair that 
   says('`backward-milestone` refusal is the user\'s call, never yours');
   says('`unordered-reference`');
   says('`unaddressed-reference`');
+  says('`order-note-scope`');
   says('`reorder` findings that name a card');
   says('`order`');
   says('`backward-reference` warning');

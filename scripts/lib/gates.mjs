@@ -5,7 +5,7 @@ import { inOtherRepos } from './start/checkout.mjs';
 // two cards' work is all in different repos: the card needs none of the blocker's code, it only merges and deploys after.
 // descriptionOf(key) gives a card's description; reposOf(key) its repo ids (repoIdsOf), empty when unknown.
 export function gateKind({ from, to }, { descriptionOf, reposOf }) {
-  if (markers(descriptionOf(to)).after.includes(from)) return 'ships-after';
+  if (markers(descriptionOf(to), to).after.includes(from)) return 'ships-after';
   if (inOtherRepos(reposOf(to), reposOf(from))) return 'other-repo';
   return null;
 }
@@ -21,7 +21,7 @@ export function splitGates(edges, ctx) {
   return { code, gates };
 }
 
-// after: markers(description).after of the card the open decisions belong to.
+// after: markers(description, card).after of the card the open decisions belong to.
 export function restatedGates(openDecisions, after, path = 'openDecisions') {
   if (!Array.isArray(openDecisions) || !after?.length) return [];
   return openDecisions.flatMap((d, i) => {

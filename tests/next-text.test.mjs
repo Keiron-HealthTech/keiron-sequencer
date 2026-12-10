@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markers, textEdges } from '../scripts/lib/next/text.mjs';
+import { markers, orderNoteProblems, textEdges } from '../scripts/lib/next/text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 
 guardNetwork();
@@ -54,4 +54,52 @@ test('a Linear mention link or a bare Linear issue URL counts as its id', () => 
 
 test('a negated phrase is no dependency', () => {
   assert.deepEqual(edgesOf([['CRM-1', 'No depende de CRM-2. no necesita CRM-3. Esto no bloquea CRM-4 ni habilita nada']]), []);
+});
+
+// A note on CRM-14 for its rejected pair with CRM-57, as Linear stores it, that speaks of CRM-16's order.
+const CRM_14 = [
+  'Texto de la tarjeta.', '', '+++ Notas del agente', '', '**Casos de aceptación**', '', '* **c1.** Un caso.', '',
+  '**Orden con otras tarjetas**', '',
+  '* **CRM-57.** CRM-57 no depende de CRM-14: lee solo la tabla vieja. La otra mitad (CRM-16) sale después de CRM-14 y CRM-19.',
+  '', '+++',
+].join('\n');
+
+test('an order note about another pair is never the card\'s own order', () => {
+  const m = markers(CRM_14, 'CRM-14');
+  assert.deepEqual([m.after, m.contract], [[], []]);
+  assert.deepEqual(edgesOf([['CRM-14', CRM_14]]), []);
+  const blocking = CRM_14.replace('no depende de CRM-14', 'depende de CRM-19 y bloquea CRM-16');
+  assert.deepEqual(edgesOf([['CRM-14', blocking]]), []);
+});
+
+test('the gate line harvest writes under the order heading still counts, escaped or not, and the card\'s own text too', () => {
+  const block = [
+    'Sale después de CRM-1. Depende de CRM-2.', '', '+++ Notas del agente', '', '\\*\\*Orden con otras tarjetas\\*\\*', '',
+    '* \\*\\*CRM-9.\\*\\* Sale después de CRM-9: no necesita su código.',
+    '- **CRM-8.** Usa el contrato de CRM-8: construye contra la ruta que esa tarjeta agrega.',
+    '- **CRM-7.** Sale después de CRM-6: no necesita su código.',
+    '', '+++', 'Bloquea CRM-5.',
+  ].join('\n');
+  const m = markers(block, 'CRM-3');
+  assert.deepEqual([m.after, m.contract], [['CRM-1', 'CRM-9', 'CRM-8'], ['CRM-8']]);
+  assert.deepEqual(edgesOf([['CRM-3', block]]), [['CRM-2', 'CRM-3'], ['CRM-3', 'CRM-5']]);
+});
+
+test('a card never ships after itself', () => {
+  assert.deepEqual(markers('Sale después de CRM-14 y CRM-19.', 'CRM-14').after, ['CRM-19']);
+  assert.deepEqual(markers('Sale después de CRM-14 y CRM-19.').after, ['CRM-14', 'CRM-19']);
+});
+
+test('an order note may name only its pair and no order phrase; the gate line is allowed only where it may stand', () => {
+  const note = 'CRM-57 no depende de CRM-14: lee solo la tabla vieja. La otra mitad (CRM-16) sale después de CRM-14 y CRM-19.';
+  assert.deepEqual(orderNoteProblems(note, 'CRM-14', 'CRM-57'), [
+    'names CRM-16, CRM-19, which is neither CRM-14 nor CRM-57',
+    'uses an order phrase next reads ("sale después de CRM-14 y CRM-19")',
+  ]);
+  assert.deepEqual(orderNoteProblems('CRM-57 no depende de CRM-14: lee solo la tabla vieja en UTF-8.', 'CRM-14', 'CRM-57'), []);
+  assert.deepEqual(orderNoteProblems('Si CRM-17 llega primero, declara las constantes; si no, usa las de CRM-57.', 'CRM-57', 'CRM-17'), []);
+  const gate = 'Sale después de CRM-1: no necesita su código.';
+  assert.equal(orderNoteProblems(gate, 'CRM-2', 'CRM-1').length, 1);
+  assert.deepEqual(orderNoteProblems(gate, 'CRM-2', 'CRM-1', { gate: true }), []);
+  assert.equal(orderNoteProblems('Sale después de CRM-3.', 'CRM-2', 'CRM-1', { gate: true }).length, 2);
 });

@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { run } from '../scripts/record.mjs';
 import { caseSource, normalizeDescription, textSource } from '../scripts/lib/harvest.mjs';
+import { markers, textEdges } from '../scripts/lib/next/text.mjs';
 import { validateRecord } from '../scripts/lib/record.mjs';
-import { carryPackAnswers, ordersOf, ownCommits, priorFindingsFor, translate } from '../scripts/lib/record-step.mjs';
+import { carryPackAnswers, nextDescription, ordersOf, ownCommits, priorFindingsFor, translate } from '../scripts/lib/record-step.mjs';
 import { fakeLinearStore } from './helpers/fake-linear.mjs';
 import { makeRepo, tempDir } from './helpers/git-sandbox.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
@@ -96,6 +97,20 @@ test('ordersOf reads the order notes as Linear stores them, without their escape
     { card: 'ABC-1', es: 'Sale después de ABC-1: no necesita su código.' },
     { card: 'ABC-3', es: 'Lee deal.id y crm_logs.' },
   ]);
+});
+
+test('an order note about a third card is kept as it is and named for rewording; the gate line harvest wrote is not', () => {
+  const third = 'ABC-5 no depende de ABC-2: lee solo la tabla vieja. La otra mitad (ABC-6) sale después de ABC-2 y ABC-9.';
+  const current = `Texto.\n\n+++ Notas del agente\n\n**Orden con otras tarjetas**\n\n* **ABC-1.** Sale después de ABC-1: no necesita su código.\n* **ABC-5.** ${third}\n\n+++`;
+  const record = { card: 'ABC-2', cases: [], decisions: [], openDecisions: [], findings: [] };
+  const d = nextDescription(current, record, {});
+  assert.match(d.block, /\* \*\*ABC-5\.\*\* ABC-5 no depende|- \*\*ABC-5\.\*\* ABC-5 no depende/);
+  assert.deepEqual(d.warnings, [
+    'the order note on ABC-5 in ABC-2\'s agent notes names ABC-6, ABC-9, which is neither ABC-2 nor ABC-5 and uses an order phrase next reads '
+      + '("sale después de ABC-2 y ABC-9"): reword it in Linear and in its harvest entry to say only why the two need no relation',
+  ]);
+  assert.deepEqual(markers(d.description, 'ABC-2').after, ['ABC-1']);
+  assert.deepEqual(textEdges(new Map([['ABC-2', d.description]])), []);
 });
 
 // ---- the CLI, against a sandbox repo, a temp home and a fake Linear ----

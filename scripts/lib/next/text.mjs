@@ -15,9 +15,39 @@ const SHIPS_AFTER = new RegExp(`(?<![Nn]o )\\b[Ss]ale después de\\s+(${LIST})`,
 const USES_CONTRACT = new RegExp(`(?<![Nn]o )\\b[Uu]sa el contrato de\\s+(${LIST})`, 'g');
 const WRITES_CONTRACT = /^[ \t]*(?:#{1,6}[ \t]*\**Contrato\b[^\n]*\n+[ \t]*[^\s#]|(?:[-*][ \t]+)?\**Contrato\**[ \t]*:\**[ \t]*\S)/m;
 
-// Linear writes a card mention as an <issue> tag (MCP), a markdown link or a bare URL (GraphQL); each reads as its id.
-const plain = text => String(text ?? '').replace(ISSUE_TAG, '$1').replace(MENTION, '$1').replace(ISSUE_URL, '$1');
+// Linear writes a card mention as an <issue> tag (MCP), a markdown link or a bare URL (GraphQL); each reads as its id. It
+// also backslash-escapes markdown punctuation on save.
+const plain = text => String(text ?? '').replace(/\\([[\]*_<>#()!|~`+.{}-])/g, '$1')
+  .replace(ISSUE_TAG, '$1').replace(MENTION, '$1').replace(ISSUE_URL, '$1');
 const idsIn = list => list.match(new RegExp(ID, 'g')) ?? [];
+
+// Each line of this section is keyed on another card and speaks of that pair; only the gate line harvest writes (orderNote) is
+// this card's order.
+export const ORDER_HEADING = 'Orden con otras tarjetas';
+const ORDER_HEAD = new RegExp(`^\\s*\\*\\*${ORDER_HEADING}\\*\\*\\s*$`);
+const ORDER_LINE = new RegExp(`^\\s*[-*]\\s+\\*\\*(${ID})\\.\\*\\*\\s*(.*)$`);
+const SECTION_END = /^\s*(?:\+\+\+|\*\*[^*].*\*\*)\s*$/;
+const GATE_LINE = new RegExp(`^(?:([Ss]ale después de)|[Uu]sa el contrato de)\\s+(${LIST})`);
+
+function sections(description) {
+  const own = [];
+  const orders = [];
+  let inOrder = false;
+  for (const line of plain(description).split('\n')) {
+    if (ORDER_HEAD.test(line)) { inOrder = true; continue; }
+    if (inOrder && SECTION_END.test(line)) inOrder = false;
+    if (!inOrder) { own.push(line); continue; }
+    const m = line.match(ORDER_LINE);
+    if (m) orders.push({ card: m[1], text: m[2] });
+  }
+  return { own: own.join('\n'), orders };
+}
+
+function gateOf(text, card) {
+  const m = text.match(GATE_LINE);
+  const ids = m ? idsIn(m[2]) : [];
+  return ids.length && ids.every(id => id === card) ? { card, contract: !m[1] } : null;
+}
 
 export function textEdges(descriptions) {
   const seen = new Map();
@@ -25,22 +55,38 @@ export function textEdges(descriptions) {
     if (from !== to && !seen.has(`${from}>${to}`)) seen.set(`${from}>${to}`, { from, to, phrase });
   };
   for (const [key, description] of descriptions) {
-    const text = plain(description);
+    const text = sections(description).own;
     for (const m of text.matchAll(BLOCKED_BY)) for (const id of idsIn(m[1])) add(id, key, m[0]);
     for (const m of text.matchAll(BLOCKS)) for (const id of idsIn(m[1])) add(key, id, m[0]);
   }
   return [...seen.values()];
 }
 
-export function markers(description) {
-  const text = plain(description);
+export function markers(description, self = null) {
+  const { own: text, orders } = sections(description);
+  const gates = orders.map(o => gateOf(o.text, o.card)).filter(Boolean);
+  const others = ids => [...new Set(ids)].filter(id => id !== self);
+  const contract = others([...[...text.matchAll(USES_CONTRACT)].flatMap(m => idsIn(m[1])), ...gates.filter(g => g.contract).map(g => g.card)]);
   return {
     deferrable: /se puede diferir|carta elástica|\bdiferido\b/i.test(text),
     noPr: /\bno lleva PR\b/i.test(text),
     qaLive: [...new Set([...text.matchAll(QA_LIVE)].map(m => m[1]))],
     // A card it uses the contract of is one it ships after too, so every reader of after reads it as a gate.
-    after: [...new Set([...text.matchAll(SHIPS_AFTER), ...text.matchAll(USES_CONTRACT)].flatMap(m => idsIn(m[1])))],
-    contract: [...new Set([...text.matchAll(USES_CONTRACT)].flatMap(m => idsIn(m[1])))],
+    after: others([...[...text.matchAll(SHIPS_AFTER), ...text.matchAll(USES_CONTRACT)].flatMap(m => idsIn(m[1])), ...gates.map(g => g.card)]),
+    contract,
     writesContract: WRITES_CONTRACT.test(text),
   };
+}
+
+// A rejected or removed pair has no relation, so only an edge's note may be the gate line (gate).
+export function orderNoteProblems(es, card, other, { gate = false } = {}) {
+  const text = plain(es);
+  if (gate && gateOf(text, other)) return [];
+  const prefixes = new Set([card, other].map(k => String(k).split('-')[0]));
+  const strangers = [...new Set(idsIn(text))].filter(id => id !== card && id !== other && prefixes.has(id.split('-')[0]));
+  const phrases = [BLOCKED_BY, BLOCKS, SHIPS_AFTER, USES_CONTRACT].flatMap(re => [...text.matchAll(re)].map(m => m[0]));
+  return [
+    ...(strangers.length ? [`names ${strangers.join(', ')}, which is neither ${card} nor ${other}`] : []),
+    ...(phrases.length ? [`uses an order phrase next reads (${phrases.map(p => `"${p}"`).join(', ')})`] : []),
+  ];
 }

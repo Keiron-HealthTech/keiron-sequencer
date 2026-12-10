@@ -82,7 +82,7 @@ function repoReasons(issue, checkout, config, found, warnings) {
 // deploying until it is done, never a blocker, unless the user names it with --blocker.
 async function gatherBlockers(cardKey, analyzed, flags, { key, fetchImpl, description }, warnings) {
   const card = analyzed.cards.find(c => c.key === cardKey);
-  const m = markers(description);
+  const m = markers(description, cardKey);
   const after = new Set(m.after.filter(k => k !== cardKey && !flags.blockers.includes(k)));
   const listed = new Map();
   const add = (k, source) => { if (k !== cardKey && !listed.has(k) && !after.has(k)) listed.set(k, source); };

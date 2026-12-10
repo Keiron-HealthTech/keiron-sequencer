@@ -117,7 +117,7 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   }
   const commitsOut = { from: commits.from, head: commits.head, chosenBy: commits.chosenBy, list: commits.commits.map(c => ({ sha: c.sha, subject: c.subject })) };
   const pack = readPack(home, slug, card);
-  const shipsAfter = markers(issue.description).after;
+  const shipsAfter = markers(issue.description, card).after;
   // With no input the step only reads: what the session needs to write one.
   if (!flags.input) {
     const pick = (list, ...keys) => (list ?? []).map(x => Object.fromEntries(keys.filter(k => k in x).map(k => [k, x[k]])));
@@ -216,6 +216,7 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   if (t.missing.length) return { status: 'incomplete', ...base, block: null, linear: { written: false } };
 
   const desc = nextDescription(issue.description, effective, t.cardNotes);
+  warnings.push(...desc.warnings);
   const nextCards = { ...current, ...t.cardNotes };
   const notesChanged = canonicalJson(nextCards) !== canonicalJson(current);
   const block = { changed: desc.changed, before: desc.before, after: desc.block };

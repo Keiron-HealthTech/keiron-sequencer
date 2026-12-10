@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { backwardMessage, buildCardMap, cycles, impliedChain, impliedEdges, isBackward } from './graph.mjs';
 import { COMBINE_FIXUP } from './record.mjs';
 import { isLive } from './records.mjs';
-import { markers } from './next/text.mjs';
+import { ORDER_HEADING, markers, orderNoteProblems } from './next/text.mjs';
 import { inOtherRepos, repoIdsOf } from './start/checkout.mjs';
 import { TLDS } from './tlds.mjs';
 
@@ -330,7 +330,6 @@ export function itemsToTranslate(records, notes, selection = 'all') {
 }
 
 const SECTIONS = [['case', 'Casos de aceptación'], ['decision', 'Decisiones'], ['openDecision', 'Decisiones abiertas']];
-const ORDER_HEADING = 'Orden con otras tarjetas';
 
 // How an open decision stands, said in the card: narrowed by the code, a gate to clear before merging or deploying, and
 // decided by people rather than by the code.
@@ -736,6 +735,16 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
       });
     }
     if (entry.order) {
+      const problems = orderNoteProblems(entry.order, from, to);
+      if (problems.length) {
+        refusals.push({
+          kind: 'order-note-scope', from, to,
+          message: `${where}.order ${problems.join(' and ')}: say only why ${from} and ${to} need no relation, with no other `
+            + 'card and none of the phrases next reads as an order (sale después de, usa el contrato de, depende de, espera a, '
+            + 'necesita, bloquea, habilita); put another card\'s order in its own entry',
+        });
+        continue;
+      }
       for (const [card, other] of [[from, to], [to, from]]) {
         if (onMap.has(card)) orders.set(card, [...(orders.get(card) ?? []), { card: other, es: entry.order }]);
       }
@@ -883,7 +892,7 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
   // A deploy or gate edge: listed so in edges, a live relation whose blocked card says it only ships after the blocker, or a
   // live relation between cards in different repos, which next reads as a gate too.
   const nonCode = new Set((harvest.edges ?? []).filter(entry => !entry.hold && entry.kind !== `code`).map(resolvedPair));
-  for (const [card, d] of live.descriptions) for (const from of markers(d.description ?? ``).after) nonCode.add(pairId(from, card));
+  for (const [card, d] of live.descriptions) for (const from of markers(d.description ?? ``, card).after) nonCode.add(pairId(from, card));
   for (const id of live.blocks.keys()) {
     const [from, to] = id.split('>');
     if (inOtherRepos(reposAt(from), reposAt(to))) nonCode.add(id);

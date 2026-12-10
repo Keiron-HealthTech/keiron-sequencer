@@ -1143,7 +1143,7 @@ async function end(args, { home, dataDir, now, git, transcripts, runSetup, lock,
     const notes = readNotes(notesFile);
     const noteErrors = [
       ...checkNotes(notes), ...checkPackAnswers(notes, { card, answers: state.cards[card].packAnswers ?? [] }),
-      ...restatedGates(notes.openDecisions, markers(state.plan.cards[card].description ?? '').after, 'notes.openDecisions'),
+      ...restatedGates(notes.openDecisions, markers(state.plan.cards[card].description ?? '', card).after, 'notes.openDecisions'),
     ];
     if (noteErrors.length) return { result: fail(1, `the notes for ${card} are invalid:`, ...noteErrors) };
     return { dir, state, trackId, notesFile, notes };
