@@ -7,6 +7,7 @@ export const CASE_SOURCES = ['engram', 'linear', 'patch'];
 export const OPEN_DECISION_IMPACTS = ['design', 'detail', 'gate'];
 export const OPEN_DECISION_STATUSES = ['open', 'narrowed'];
 export const OPEN_DECISION_OWNERS = ['people', 'code'];
+export const GATE_TYPES = ['env', 'other'];
 export const PRIOR_FINDING_OUTCOMES = ['holds', 'resolved', 'wrong'];
 // What a respike audit found for an old case or decision of a card it did not re-spike. The PR check, before the run, holds
 // a built card's record against its PR (holds, moved to the card that owns it, or not-built); the fresh check, after the run, holds every such card against
@@ -226,6 +227,7 @@ function validateOpenDecisions(list, c) {
     if (!c.object(item, path)) return;
     if (c.has(item, 'text', path)) c.text(item.text, `${path}.text`);
     if ('impact' in item) c.oneOf(item.impact, OPEN_DECISION_IMPACTS, `${path}.impact`);
+    if ('type' in item && c.check(item.impact === 'gate', `${path}.type`, 'only a gate has a type')) c.oneOf(item.type, GATE_TYPES, `${path}.type`);
     if ('status' in item) c.oneOf(item.status, OPEN_DECISION_STATUSES, `${path}.status`);
     if ('owner' in item) c.oneOf(item.owner, OPEN_DECISION_OWNERS, `${path}.owner`);
     if ('evidence' in item) c.text(item.evidence, `${path}.evidence`);
@@ -394,7 +396,7 @@ const ORDER = {
   against: ['repoDir', 'kind', 'pr', 'branch', 'sha'],
   verdict: ['id', 'verdict', 'card'],
   proposal: ['text', 'why'],
-  openDecision: ['text', 'impact', 'status', 'owner', 'eliminated', 'evidence', 'ref'],
+  openDecision: ['text', 'impact', 'type', 'status', 'owner', 'eliminated', 'evidence', 'ref'],
   eliminated: ['option', 'why'],
   finding: ['kind', 'text', 'ref', 'contradicts'],
   packAnswer: ['id', 'now', 'kept', 'reopened'],

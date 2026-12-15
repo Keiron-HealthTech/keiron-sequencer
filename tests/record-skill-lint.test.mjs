@@ -42,6 +42,19 @@ test('a gate on a card the card ships after is dropped, not kept word for word',
   says('The CLI refuses a gate whose `ref` is `linear:<one of them>`.');
 });
 
+test('an order found while building goes in orders, never in a gate', () => {
+  says('A gate that only waits on another card merging is an order');
+  says('"orders": [{ "after": "CRM-…", "kind": "deploy", "evidence": "…" }]');
+});
+
+test('a gate holds one ask and says its type', () => {
+  says('A gate holds one ask.');
+  says('Split a step that asks for two things into one gate each');
+  says('`type: "env"`');
+  says('`type: "other"`');
+  says('The CLI refuses a gate without a `type`');
+});
+
 test('a gate states a traced consequence, with its evidence, or it is not recorded', () => {
   says('A gate states what is known to happen, not what might.');
   says('Every gate carries `evidence`');

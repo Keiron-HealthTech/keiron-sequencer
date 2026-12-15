@@ -344,12 +344,18 @@ test('openDecisions is optional; each item has non-empty text and, when present,
   const gates = [{ text: 'A spike gate.', impact: 'gate' }, { ref: 'linear:CRM-1', evidence: 'src/a.js reads it.', impact: 'gate', text: 'A traced gate.' }];
   assert.deepEqual(validateRecord({ ...FULL, openDecisions: gates }), []);
   assert.deepEqual(Object.keys(canonicalRecord({ ...FULL, openDecisions: gates }).openDecisions[1]), ['text', 'impact', 'evidence', 'ref']);
+  const typed = [{ text: 'Set THING_URL in every environment.', impact: 'gate', type: 'env' }, { text: 'Create the bucket.', impact: 'gate', type: 'other' }];
+  assert.deepEqual(validateRecord({ ...FULL, openDecisions: typed }), []);
+  assert.deepEqual(Object.keys(canonicalRecord({ ...FULL, openDecisions: typed }).openDecisions[0]), ['text', 'impact', 'type']);
   const table = [
     [{ text: '' }, '$.openDecisions[0].text'],
     [{ ref: 'linear:CRM-1' }, '$.openDecisions[0].text'],
     [{ text: 'x', ref: 'see the card' }, '$.openDecisions[0].ref'],
     [{ text: 'x', ref: null }, '$.openDecisions[0].ref'],
     [{ text: 'x', impact: 'gate', evidence: '' }, '$.openDecisions[0].evidence'],
+    [{ text: 'x', impact: 'gate', type: 'secret' }, '$.openDecisions[0].type'],
+    [{ text: 'x', impact: 'design', type: 'env' }, '$.openDecisions[0].type'],
+    [{ text: 'x', type: 'env' }, '$.openDecisions[0].type'],
     ['x', '$.openDecisions[0]'],
   ];
   for (const [item, expected] of table) {

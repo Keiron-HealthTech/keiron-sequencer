@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fail, isEntry, ok, parseArgs, redacted } from './lib/cli.mjs';
@@ -12,7 +12,7 @@ import { markers } from './lib/next/text.mjs';
 import { packStale, readPack } from './lib/packs.mjs';
 import { validateRecord } from './lib/record.mjs';
 import {
-  buildRecord, cardPatch, carryPackAnswers, changedFields, checkStepNotes, derivedOf, landed, nextDescription, normalizeInput,
+  buildRecord, cardPatch, carryPackAnswers, changedFields, checkOrders, checkStepNotes, derivedOf, givenOrders, harvestOrders, landed, nextDescription, normalizeInput,
   ownCommits, patchNameFor, priorFindingsFor, sameRecord, sizeOf, translate,
 } from './lib/record-step.mjs';
 import { writeSpikeRecord } from './lib/spike/build-record.mjs';
@@ -117,12 +117,20 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   }
   const commitsOut = { from: commits.from, head: commits.head, chosenBy: commits.chosenBy, list: commits.commits.map(c => ({ sha: c.sha, subject: c.subject })) };
   const pack = readPack(home, slug, card);
-  const shipsAfter = markers(issue.description, card).after;
+  const harvestPath = join(home, slug, 'harvest', 'harvest.json');
+  let harvest = null;
+  try {
+    if (existsSync(harvestPath)) harvest = readJson(harvestPath);
+  } catch (e) {
+    throw stop(4, `cannot read ${tilde(harvestPath)}: ${e.message}`);
+  }
+  const decided = harvestOrders(harvest, card);
+  const shipsAfter = [...new Set([...markers(issue.description, card).after, ...decided.map(o => o.card)])];
   // With no input the step only reads: what the session needs to write one.
   if (!flags.input) {
     const pick = (list, ...keys) => (list ?? []).map(x => Object.fromEntries(keys.filter(k => k in x).map(k => [k, x[k]])));
     return {
-      status: 'needs-input', card, slug, title: issue.title, commits: commitsOut, shipsAfter,
+      status: 'needs-input', card, slug, title: issue.title, commits: commitsOut, shipsAfter, orders: decided,
       diff: `git -C ${cwd} diff ${commits.from} ${commits.head}`,
       live: live && {
         origin: live.origin, spikedAt: live.spikedAt,
@@ -150,9 +158,11 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   }
 
   const { notes: given, given: es, drafts } = normalizeInput(input, { card, patchRef: `patch:${patchName}` });
-  const noteErrors = checkStepNotes(given);
+  const noteErrors = [...checkStepNotes(given), ...checkOrders(input.orders, card, harvest)];
   if (noteErrors.length) throw stop(4, ...noteErrors);
-  const restated = restatedGates(given.openDecisions, shipsAfter);
+  const found = givenOrders(input.orders);
+  const orders = [...decided.filter(o => !found.some(f => f.card === o.card)), ...found];
+  const restated = restatedGates(given.openDecisions, [...new Set([...shipsAfter, ...found.map(o => o.card)])]);
   if (restated.length) throw stop(4, ...restated);
   if (shipsAfter.length || (given.openDecisions ?? []).some(gateRef)) {
     const described = await fetchDescriptions(issue.project.id, key, { fetchImpl });
@@ -220,7 +230,7 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   };
   if (t.missing.length) return { status: 'incomplete', ...base, block: null, linear: { written: false } };
 
-  const desc = nextDescription(issue.description, effective, t.cardNotes);
+  const desc = nextDescription(issue.description, effective, t.cardNotes, orders);
   warnings.push(...desc.warnings);
   const nextCards = { ...current, ...t.cardNotes };
   const notesChanged = canonicalJson(nextCards) !== canonicalJson(current);
@@ -230,6 +240,12 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   if (!unchanged) {
     for (const [name, text] of Object.entries(patchTexts)) writeAtomic(patchFile(home, slug, runId, name), text);
     writeSpikeRecord(home, slug, built);
+  }
+  const newEdges = harvest ? (input.orders ?? []).filter(o => !harvest.edges?.some(e => e?.from === o.after && e.to === card))
+    .map(o => ({ from: o.after, to: card, kind: o.kind, evidence: o.evidence, ref: `record ${card}` })) : [];
+  if (newEdges.length) {
+    copyFileSync(harvestPath, join(dirname(harvestPath), `harvest.before-record-${card}-${at.toISOString().replaceAll(':', '-')}.json`));
+    writeAtomic(harvestPath, `${JSON.stringify({ ...harvest, edges: [...(harvest.edges ?? []), ...newEdges] }, null, 2)}\n`);
   }
   if (notesChanged) writeAtomic(notesEs.path, `${JSON.stringify({ ...notesEs.value, cards: { ...notesEs.value.cards, [card]: nextCards } }, null, 2)}\n`);
   if (!desc.changed) return { status: unchanged && !notesChanged ? 'unchanged' : 'written', ...base, notesEs: { changed: notesChanged }, block, linear: { written: false, reason: 'the block is already current' } };

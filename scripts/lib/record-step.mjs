@@ -1,4 +1,4 @@
-import { canonicalJson, caseSource, normalizeDescription, renderNotesBlock, replaceNotesBlock, textSource, unlinked, withoutNotesBlock } from './harvest.mjs';
+import { canonicalJson, caseSource, normalizeDescription, orderNote, renderNotesBlock, replaceNotesBlock, textSource, unlinked, withoutNotesBlock } from './harvest.mjs';
 import { cardSizes } from './patch-stats.mjs';
 import { canonicalRecord, validateRecord } from './record.mjs';
 import { ORDER_HEADING as ORDER_TITLE, ORDER_WORDS, orderNoteProblems, orderPhrases } from './next/text.mjs';
@@ -207,6 +207,9 @@ export const checkStepNotes = notes => [
   ...(Array.isArray(notes.openDecisions) ? notes.openDecisions : []).flatMap((d, i) => (isObject(d) && d.impact === 'gate' && !isText(d.evidence)
     ? [`notes.openDecisions[${i}].evidence: a gate needs the file read, command or query run that shows its outcome`]
     : [])),
+  ...(Array.isArray(notes.openDecisions) ? notes.openDecisions : []).flatMap((d, i) => (isObject(d) && d.impact === 'gate' && !('type' in d)
+    ? [`notes.openDecisions[${i}].type: a gate needs its type, env or other`]
+    : [])),
 ];
 
 const NOTE_KINDS = [['case', 'cases', 'c'], ['decision', 'decisions', 'd'], ['openDecision', 'openDecisions', 'o']];
@@ -262,6 +265,34 @@ export function ordersOf(block) {
   return out;
 }
 
+const ORDER_KINDS = ['deploy', 'contract'];
+const CARD_KEY = /^[A-Z]+-\d+$/;
+
+// Harvest writes no notes on a started card unless harvest.writeStarted names it, so an order it decided reaches the card here.
+export function harvestOrders(harvest, card) {
+  return (harvest?.edges ?? [])
+    .filter(e => e?.to === card && e.kind !== 'code' && !e.hold && CARD_KEY.test(e.from ?? ''))
+    .map(e => ({ card: e.from, es: orderNote(e.kind, e.from) }));
+}
+
+export function checkOrders(orders, card, harvest) {
+  if (orders === undefined) return [];
+  if (!Array.isArray(orders)) return ['orders must be a list of { after, kind, evidence }'];
+  return orders.flatMap((o, i) => {
+    const at = `orders[${i}]`;
+    if (!isObject(o)) return [`${at} must be an object`];
+    const errors = [];
+    if (!CARD_KEY.test(o.after ?? '') || o.after === card) errors.push(`${at}.after: a card key other than ${card}`);
+    if (!ORDER_KINDS.includes(o.kind)) errors.push(`${at}.kind: one of ${ORDER_KINDS.join(', ')}`);
+    if (!isText(o.evidence)) errors.push(`${at}.evidence: the file read or the call that shows the order`);
+    const code = (harvest?.edges ?? []).some(e => e?.from === o.after && e.to === card && e.kind === 'code');
+    if (code) errors.push(`${at}: harvest.json has ${o.after} -> ${card} as a code edge; a card that needs the other's code is stacked on it, not ordered`);
+    return errors;
+  });
+}
+
+export const givenOrders = orders => (orders ?? []).map(o => ({ card: o.after, es: orderNote(o.kind, o.after) }));
+
 export function orderWarnings(card, orders) {
   return orders.flatMap(o => {
     const problems = orderNoteProblems(o.es, card, o.card, { gate: true });
@@ -271,11 +302,12 @@ export function orderWarnings(card, orders) {
 
 // The card's description with only its agent notes block replaced; the text people wrote goes back unchanged, kept from
 // becoming links the way harvest keeps it.
-export function nextDescription(current, record, cardNotes) {
+export function nextDescription(current, record, cardNotes, extra = []) {
   const found = replaceNotesBlock(current, '');
   if (found.count > 1) throw refusal(5, `the description has ${found.count} agent notes blocks; leave one by hand`);
   if (found.unterminated) throw refusal(5, 'the description has an agent notes header with no closing +++; fix it by hand');
-  const orders = ordersOf(found.before);
+  const ordered = new Set(extra.map(o => o.card));
+  const orders = [...ordersOf(found.before).filter(o => !ordered.has(o.card)), ...extra];
   const block = renderNotesBlock(record, cardNotes, orders);
   const next = replaceNotesBlock(current, block);
   const changed = found.before === null || normalizeDescription(found.before) !== normalizeDescription(block);
