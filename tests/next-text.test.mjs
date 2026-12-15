@@ -85,6 +85,14 @@ test('only the gate line harvest writes under the order heading is a gate, escap
   assert.deepEqual(edgesOf([['CRM-3', block]]), [['CRM-2', 'CRM-3'], ['CRM-3', 'CRM-5']]);
 });
 
+test('a gate line whose key Linear turned into a link or a mention still counts', () => {
+  const url = 'https://linear.app/x/issue/CRM-19/web';
+  for (const key of [`[CRM-19](${url})`, '<issue id="u" label="CRM-19" href="h" />']) {
+    const block = `**Orden con otras tarjetas**\n\n* ${key}**.** Sale después de ${key}: no necesita su código.`;
+    assert.deepEqual(markers(block, 'CRM-16').after, ['CRM-19'], key);
+  }
+});
+
 test('a decision that states another card\'s order is never the card\'s own gate', () => {
   const decision = [
     'Texto de la tarjeta.', '', '+++ Notas del agente', '', '**Decisiones**', '',

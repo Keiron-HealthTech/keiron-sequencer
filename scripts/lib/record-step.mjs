@@ -1,7 +1,7 @@
 import { canonicalJson, caseSource, normalizeDescription, orderNote, renderNotesBlock, replaceNotesBlock, textSource, unlinked, withoutNotesBlock } from './harvest.mjs';
 import { cardSizes } from './patch-stats.mjs';
 import { canonicalRecord, validateRecord } from './record.mjs';
-import { ORDER_HEADING as ORDER_TITLE, ORDER_WORDS, orderNoteProblems, orderPhrases } from './next/text.mjs';
+import { ORDER_HEADING, ORDER_WORDS, orderNoteProblems, orderPhrases, sections } from './next/text.mjs';
 import { checkNotes } from './spike/build-record.mjs';
 import { deriveRepo, mergeRiskAreas, riskAreas } from './spike/derive.mjs';
 import { checkPackAnswers, packRef } from './spike/pack-answers.mjs';
@@ -246,24 +246,9 @@ export function translate(record, given, current = {}) {
   return { cardNotes, missing, reused, written };
 }
 
-const ORDER_HEADING = `**${ORDER_TITLE}**`;
-const ORDER_LINE = /^- \*\*([A-Z]+-\d+)\.\*\* (.+)$/;
-
-// The order notes harvest put in the current block, kept as they are: this step says what the card builds, not how it
+// The order notes harvest put in the current block, kept: this step says what the card builds, not how it
 // orders with others, and a "Sale después de" line is a gate next reads.
-export function ordersOf(block) {
-  if (!block) return [];
-  const lines = normalizeDescription(block).split('\n');
-  const at = lines.findIndex(l => l.trim() === ORDER_HEADING);
-  if (at === -1) return [];
-  const out = [];
-  for (const line of lines.slice(at + 1)) {
-    if (line.trim() === '+++' || /^\*\*.+\*\*$/.test(line.trim())) break;
-    const m = line.match(ORDER_LINE);
-    if (m) out.push({ card: m[1], es: m[2] });
-  }
-  return out;
-}
+export const ordersOf = block => (block ? sections(block).orders.map(o => ({ card: o.card, es: o.text })) : []);
 
 const ORDER_KINDS = ['deploy', 'contract'];
 const CARD_KEY = /^[A-Z]+-\d+$/;
@@ -311,7 +296,9 @@ export function nextDescription(current, record, cardNotes, extra = []) {
   const block = renderNotesBlock(record, cardNotes, orders);
   const next = replaceNotesBlock(current, block);
   const changed = found.before === null || normalizeDescription(found.before) !== normalizeDescription(block);
-  return { before: found.before, block, description: unlinked(next.description), changed, warnings: orderWarnings(record.card, orders) };
+  const dropped = (found.before ? sections(found.before).stray : []).map(line => `a line under ${ORDER_HEADING} in ${record.card}'s agent notes `
+    + `is not "- **KEY.** text", so this write drops it: "${line}" Put it back in Linear in that form, keyed on the other card`);
+  return { before: found.before, block, description: unlinked(next.description), changed, warnings: [...orderWarnings(record.card, orders), ...dropped] };
 }
 
 // The write landed when the block reads as the new one and the rest reads as it did.

@@ -112,6 +112,24 @@ test('ordersOf reads the order notes as Linear stores them, without their escape
   ]);
 });
 
+test('an order line whose key Linear turned into a link is kept and written back in the standard form', () => {
+  const url = 'https://linear.app/x/issue/ABC-1/web';
+  const current = `Texto.\n\n+++ Notas del agente\n\n**Orden con otras tarjetas**\n\n* [ABC-1](${url})**.** Sale después de [ABC-1](${url}): no necesita su código.\n\n+++`;
+  const d = nextDescription(current, { card: 'ABC-2', cases: [], decisions: [], openDecisions: [], findings: [] }, {});
+  assert.match(d.block, /- \*\*ABC-1\.\*\* Sale después de ABC-1: no necesita su código\./);
+  assert.deepEqual(d.warnings, []);
+  assert.deepEqual(markers(d.description, 'ABC-2').after, ['ABC-1']);
+});
+
+test('an order section line that is no order line is named, since rewriting the notes drops it', () => {
+  const current = 'Texto.\n\n+++ Notas del agente\n\n**Orden con otras tarjetas**\n\n* **ABC-1.** Sale después de ABC-1: no necesita su código.\n* ABC-3 va primero.\n\n+++';
+  const d = nextDescription(current, { card: 'ABC-2', cases: [], decisions: [], openDecisions: [], findings: [] }, {});
+  assert.deepEqual(d.warnings, [
+    'a line under Orden con otras tarjetas in ABC-2\'s agent notes is not "- **KEY.** text", so this write drops it: "* ABC-3 va primero." '
+      + 'Put it back in Linear in that form, keyed on the other card',
+  ]);
+});
+
 test('an order note about a third card is kept as it is and named for rewording; the gate line harvest wrote is not', () => {
   const third = 'ABC-5 no depende de ABC-2: lee solo la tabla vieja. La otra mitad (ABC-6) sale después de ABC-2 y ABC-9.';
   const current = `Texto.\n\n+++ Notas del agente\n\n**Orden con otras tarjetas**\n\n* **ABC-1.** Sale después de ABC-1: no necesita su código.\n* **ABC-5.** ${third}\n\n+++`;
