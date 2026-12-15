@@ -25,22 +25,25 @@ const idsIn = list => list.match(new RegExp(ID, 'g')) ?? [];
 // this card's order.
 export const ORDER_HEADING = 'Orden con otras tarjetas';
 const ORDER_HEAD = new RegExp(`^\\s*\\*\\*${ORDER_HEADING}\\*\\*\\s*$`);
-const ORDER_LINE = new RegExp(`^\\s*[-*]\\s+\\*\\*(${ID})\\.\\*\\*\\s*(.*)$`);
+// Linear can turn the bold key into a link outside the bold.
+const ORDER_LINE = new RegExp(`^\\s*[-*]\\s+(?:\\*\\*(${ID})\\.\\*\\*|(${ID})\\*\\*\\.\\*\\*)\\s*(.*)$`);
 const SECTION_END = /^\s*(?:\+\+\+|\*\*[^*].*\*\*)\s*$/;
 const GATE_LINE = new RegExp(`^(?:([Ss]ale después de)|[Uu]sa el contrato de)\\s+(${LIST})`);
 
-function sections(description) {
+export function sections(description) {
   const own = [];
   const orders = [];
+  const stray = [];
   let inOrder = false;
   for (const line of plain(description).split('\n')) {
     if (ORDER_HEAD.test(line)) { inOrder = true; continue; }
     if (inOrder && SECTION_END.test(line)) inOrder = false;
     if (!inOrder) { own.push(line); continue; }
     const m = line.match(ORDER_LINE);
-    if (m) orders.push({ card: m[1], text: m[2] });
+    if (m) orders.push({ card: m[1] ?? m[2], text: m[3] });
+    else if (line.trim()) stray.push(line.trim());
   }
-  return { own: own.join('\n'), orders };
+  return { own: own.join('\n'), orders, stray };
 }
 
 function gateOf(text, card) {

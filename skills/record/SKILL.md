@@ -174,8 +174,11 @@ Read the output:
 - `translations.missing`: give an `es` for each item listed. The exit code is 4
   until none are missing.
 - `block.after`: the block the card would get.
-- `warnings`: a derived `riskAreas` or `novelty` that moves, and a pack stamped
-  against an older record.
+- `warnings`: a derived `riskAreas` or `novelty` that moves, a pack stamped
+  against an older record, an order note to reword, and a line under **Orden
+  con otras tarjetas** the write would drop because it is not `- **KEY.** text`
+  (a key Linear turned into a link still reads). Tell the user which line
+  before `--write`.
 
 When the dry run is clean, run the same command with `--write`.
 
