@@ -7,6 +7,7 @@ import { buildRespikePlan } from '../scripts/lib/respike/plan.mjs';
 import { runDir, writeJsonAtomic } from '../scripts/lib/spike/home.mjs';
 import { createRun } from '../scripts/lib/spike/state.mjs';
 import { subcommandOf } from './helpers/fake-git.mjs';
+import { gates } from './helpers/gate-text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 import { A, B, issue, PROJECT_URL, SENTINEL, SLUG, respikeFixture, snapshotDir, walk } from './helpers/respike-fixture.mjs';
 
@@ -358,7 +359,7 @@ test('a blocker the card only ships after, or whose work is all in another repo,
   const coded = json(await plain.run('preflight', pick));
   assert.deepEqual([coded.ancestors.map(a => [a.key, a.mode]), coded.order.map(e => e.key), coded.gates], [[[A, 'replay']], [A, B], []]);
 
-  const after = respikeFixture({ issues: ([a, b]) => [a, { ...b, description: `Sale después de ${A}.` }] });
+  const after = respikeFixture({ issues: ([a, b]) => [a, { ...b, description: gates({ after: [A] }) }] });
   const shipped = json(await after.run('preflight', pick));
   assert.deepEqual([shipped.ancestors, shipped.order, shipped.gates], [[], [{ key: B, mode: 'spike' }], [{ from: A, to: B, kind: 'ships-after' }]]);
 

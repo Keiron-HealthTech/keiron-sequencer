@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { computeCyclePlan, renderCycleReview } from '../scripts/lib/cycle/plan.mjs';
 import { planHash } from '../scripts/lib/harvest.mjs';
 import { FIXTURE_SLUG } from './helpers/fake-linear.mjs';
+import { gates as orderGates } from './helpers/gate-text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 
 guardNetwork();
@@ -227,7 +228,7 @@ test('the review offers the options with their apply commands and the recommenda
 
 test('with a gate context, a ship-after line or a blocker in another repo names the gate in the left-out reason', () => {
   const descriptions = new Map([
-    ['ABC-41', 'Sale después de ABC-40'],
+    ['ABC-41', orderGates({ after: ['ABC-40'] })],
     ['ABC-42', 'Repo: frontend'], ['ABC-43', 'Repo: backend'],
     ['ABC-45', 'Repo: backend'], ['ABC-44', 'Repo: backend'], ['ABC-47', 'Repo: frontend'],
   ]);

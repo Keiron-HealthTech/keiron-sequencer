@@ -3,10 +3,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fail, isEntry, ok, parseArgs, redacted } from './lib/cli.mjs';
-import { restatedGates } from './lib/gates.mjs';
+import { gateLoops, gateRef, restatedGates } from './lib/gates.mjs';
 import { readBack } from './lib/harvest-apply.mjs';
 import { canonicalJson, descriptionHash, replaceNotesBlock, validateNotes } from './lib/harvest.mjs';
-import { fetchIssueState, fetchStartIssue, readLinearKey } from './lib/linear-fetch.mjs';
+import { fetchDescriptions, fetchIssueState, fetchStartIssue, readLinearKey } from './lib/linear-fetch.mjs';
 import { updateDescription } from './lib/linear-write.mjs';
 import { markers } from './lib/next/text.mjs';
 import { packStale, readPack } from './lib/packs.mjs';
@@ -154,6 +154,11 @@ async function record({ slug: named, card, flags, write }, { fetchImpl, key, now
   if (noteErrors.length) throw stop(4, ...noteErrors);
   const restated = restatedGates(given.openDecisions, shipsAfter);
   if (restated.length) throw stop(4, ...restated);
+  if (shipsAfter.length || (given.openDecisions ?? []).some(gateRef)) {
+    const described = await fetchDescriptions(issue.project.id, key, { fetchImpl });
+    const loops = gateLoops(card, new Map([...described].map(([k, v]) => [k, v.description])), given.openDecisions);
+    if (loops.length) throw stop(4, ...loops);
+  }
   const carried = carryPackAnswers(given, { card, answers: answeredOf(pack) });
   const prior = priorFindingsFor(live, carried.notes);
   const errors = [...carried.errors, ...prior.errors];

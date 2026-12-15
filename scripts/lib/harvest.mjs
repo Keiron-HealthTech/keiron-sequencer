@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { backwardMessage, buildCardMap, cycles, impliedChain, impliedEdges, isBackward } from './graph.mjs';
 import { COMBINE_FIXUP } from './record.mjs';
 import { isLive } from './records.mjs';
-import { ORDER_HEADING, markers, orderNoteProblems } from './next/text.mjs';
+import { ORDER_HEADING, ORDER_WORDS, markers, orderNoteProblems, orderPhrases } from './next/text.mjs';
 import { inOtherRepos, repoIdsOf } from './start/checkout.mjs';
 import { TLDS } from './tlds.mjs';
 
@@ -839,6 +839,15 @@ export function computePlan({ harvest, records = [], notes = null, raw, descript
       }
       continue;
     }
+    const ordering = itemsOf(record).map(item => ({ id: item.id, phrases: orderPhrases(notes?.cards?.[card]?.[item.id]?.es ?? '') })).filter(o => o.phrases.length);
+    for (const o of ordering) {
+      refusals.push({
+        kind: 'notes-order-phrase', card, case: o.id,
+        message: `${card} ${o.id}: its Spanish text states an order (${o.phrases.map(p => `"${p}"`).join(', ')}), which only the order section may hold: `
+          + `reword it in notes.es.json without ${ORDER_WORDS}`,
+      });
+    }
+    if (ordering.length) continue;
     if (next.count > 1) { conflict(`notes: ${card} has ${next.count} agent notes blocks in its description; leave one`); continue; }
     if (next.unterminated) { conflict(`notes: ${card} has an agent notes header with no closing +++; fix the description by hand`); continue; }
     const evidence = notesEvidence(record, cardOrders);

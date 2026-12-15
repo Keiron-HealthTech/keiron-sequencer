@@ -108,7 +108,8 @@ A `data-in-repo` warning means the records are still in the plugin repo's old
     in QA;
   - `gates`: what must clear before the card merges or deploys, never before it
     starts: `card` gates (a blocker the card only ships after, written
-    "Sale después de <CARD>" in its text, or a blocker whose work is all in
+    "Sale después de <CARD>" as the order line on that card under "Orden con
+    otras tarjetas" (nowhere else in the card counts), or a blocker whose work is all in
     other repos than the card's, until that card is merged or done) and
     `decision` gates (open decisions of its record tagged `gate`). Only a plain
     blocks relation between cards in one repo is a code dependency that stacks
@@ -124,7 +125,7 @@ A `data-in-repo` warning means the records are still in the plugin repo's old
     pushed branch when a clone holds it; `read` lists the commands that show
     its diff), or `null` when it has none. A `contract` gate (`contract: true`)
     is a card gate whose card uses what the blocker adds: a route, a queue
-    message or an event, written "Usa el contrato de <CARD>" in its text. Its
+    message or an event, written "Usa el contrato de <CARD>" as its order line. Its
     `use` says to build against that work's interface and not invent it, and
     `contractInCard: true` says the card writes the contract out itself
     (a `Contrato:` line or a `## Contrato` heading);

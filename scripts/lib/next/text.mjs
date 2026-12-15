@@ -8,7 +8,7 @@ const MENTION = new RegExp(`\\[(${ID})\\]\\(<?https?://linear\\.app/[^)\\s>]*>?\
 const ISSUE_URL = new RegExp(`https?://linear\\.app/[^/\\s]+/issue/(${ID})(?:/[^\\s)>]*)?`, 'g');
 const QA_LIVE = new RegExp(`(${ID})\\s+deployado en QA`, 'g');
 // A card that only ships after another needs none of its code: the blocks relation between them is a gate on merging and
-// deploying, never a base to stack on. Harvest writes it for its deploy and gate edges; a person can write it too.
+// deploying, never a base to stack on. Harvest writes it for its deploy and gate edges.
 const SHIPS_AFTER = new RegExp(`(?<![Nn]o )\\b[Ss]ale después de\\s+(${LIST})`, 'g');
 // A contract gate is a ship-after edge whose card also builds against what the other card adds (a route, a queue message, an
 // event): it may start only once that interface exists somewhere to read, or the card writes it out under "Contrato".
@@ -66,17 +66,21 @@ export function markers(description, self = null) {
   const { own: text, orders } = sections(description);
   const gates = orders.map(o => gateOf(o.text, o.card)).filter(Boolean);
   const others = ids => [...new Set(ids)].filter(id => id !== self);
-  const contract = others([...[...text.matchAll(USES_CONTRACT)].flatMap(m => idsIn(m[1])), ...gates.filter(g => g.contract).map(g => g.card)]);
+  const contract = others(gates.filter(g => g.contract).map(g => g.card));
   return {
     deferrable: /se puede diferir|carta elástica|\bdiferido\b/i.test(text),
     noPr: /\bno lleva PR\b/i.test(text),
     qaLive: [...new Set([...text.matchAll(QA_LIVE)].map(m => m[1]))],
+    // Outside the gate line the phrase can be about another card.
     // A card it uses the contract of is one it ships after too, so every reader of after reads it as a gate.
-    after: others([...[...text.matchAll(SHIPS_AFTER), ...text.matchAll(USES_CONTRACT)].flatMap(m => idsIn(m[1])), ...gates.map(g => g.card)]),
+    after: others(gates.map(g => g.card)),
     contract,
     writesContract: WRITES_CONTRACT.test(text),
   };
 }
+
+export const ORDER_WORDS = 'sale después de, usa el contrato de, depende de, espera a, necesita, bloquea, habilita or gates:';
+export const orderPhrases = es => [BLOCKED_BY, BLOCKS, SHIPS_AFTER, USES_CONTRACT].flatMap(re => [...plain(es).matchAll(re)].map(m => m[0]));
 
 // A rejected or removed pair has no relation, so only an edge's note may be the gate line (gate).
 export function orderNoteProblems(es, card, other, { gate = false } = {}) {
@@ -84,7 +88,7 @@ export function orderNoteProblems(es, card, other, { gate = false } = {}) {
   if (gate && gateOf(text, other)) return [];
   const prefixes = new Set([card, other].map(k => String(k).split('-')[0]));
   const strangers = [...new Set(idsIn(text))].filter(id => id !== card && id !== other && prefixes.has(id.split('-')[0]));
-  const phrases = [BLOCKED_BY, BLOCKS, SHIPS_AFTER, USES_CONTRACT].flatMap(re => [...text.matchAll(re)].map(m => m[0]));
+  const phrases = orderPhrases(text);
   return [
     ...(strangers.length ? [`names ${strangers.join(', ')}, which is neither ${card} nor ${other}`] : []),
     ...(phrases.length ? [`uses an order phrase next reads (${phrases.map(p => `"${p}"`).join(', ')})`] : []),

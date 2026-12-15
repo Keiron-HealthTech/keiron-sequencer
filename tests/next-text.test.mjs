@@ -72,22 +72,32 @@ test('an order note about another pair is never the card\'s own order', () => {
   assert.deepEqual(edgesOf([['CRM-14', blocking]]), []);
 });
 
-test('the gate line harvest writes under the order heading still counts, escaped or not, and the card\'s own text too', () => {
+test('only the gate line harvest writes under the order heading is a gate, escaped or not; the card\'s own text never is', () => {
   const block = [
-    'Sale después de CRM-1. Depende de CRM-2.', '', '+++ Notas del agente', '', '\\*\\*Orden con otras tarjetas\\*\\*', '',
+    'Sale después de CRM-1. Usa el contrato de CRM-4. Depende de CRM-2.', '', '+++ Notas del agente', '', '\\*\\*Orden con otras tarjetas\\*\\*', '',
     '* \\*\\*CRM-9.\\*\\* Sale después de CRM-9: no necesita su código.',
     '- **CRM-8.** Usa el contrato de CRM-8: construye contra la ruta que esa tarjeta agrega.',
     '- **CRM-7.** Sale después de CRM-6: no necesita su código.',
     '', '+++', 'Bloquea CRM-5.',
   ].join('\n');
   const m = markers(block, 'CRM-3');
-  assert.deepEqual([m.after, m.contract], [['CRM-1', 'CRM-9', 'CRM-8'], ['CRM-8']]);
+  assert.deepEqual([m.after, m.contract], [['CRM-9', 'CRM-8'], ['CRM-8']]);
   assert.deepEqual(edgesOf([['CRM-3', block]]), [['CRM-2', 'CRM-3'], ['CRM-3', 'CRM-5']]);
 });
 
+test('a decision that states another card\'s order is never the card\'s own gate', () => {
+  const decision = [
+    'Texto de la tarjeta.', '', '+++ Notas del agente', '', '**Decisiones**', '',
+    '* **d3.** Dividir CRM-16: esta mitad solo acepta los tipos de canal ocultos y sale antes de CRM-15; la mitad que exige un token firmado sale después de CRM-14 y CRM-19.',
+    '', '+++',
+  ].join('\n');
+  assert.deepEqual(markers(decision, 'CRM-57').after, []);
+});
+
 test('a card never ships after itself', () => {
-  assert.deepEqual(markers('Sale después de CRM-14 y CRM-19.', 'CRM-14').after, ['CRM-19']);
-  assert.deepEqual(markers('Sale después de CRM-14 y CRM-19.').after, ['CRM-14', 'CRM-19']);
+  const lines = ['**Orden con otras tarjetas**', '', '- **CRM-14.** Sale después de CRM-14: no necesita su código.', '- **CRM-19.** Sale después de CRM-19: no necesita su código.'].join('\n');
+  assert.deepEqual(markers(lines, 'CRM-14').after, ['CRM-19']);
+  assert.deepEqual(markers(lines).after, ['CRM-14', 'CRM-19']);
 });
 
 test('an order note may name only its pair and no order phrase; the gate line is allowed only where it may stand', () => {

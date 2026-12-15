@@ -10,6 +10,7 @@ import { buildSpikeRecord, checkNotes, replayedRecord, writeSpikeRecord } from '
 import { runDir } from '../scripts/lib/spike/home.mjs';
 import { createRun } from '../scripts/lib/spike/state.mjs';
 import { tempDir } from './helpers/git-sandbox.mjs';
+import { gates } from './helpers/gate-text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 import { issue, notes, PROJECT_URL, SLUG, spikeFixture, walk } from './helpers/spike-fixture.mjs';
 
@@ -217,7 +218,7 @@ test('new notes without impact are refused with notes.openDecisions[i].impact', 
 });
 
 test('end refuses a gate on a card the card ships after and writes nothing', async () => {
-  const { deps, home, dataDir, at } = spikeFixture({ issues: [issue('CRM-1', { description: 'Sale después de CRM-9.' })] });
+  const { deps, home, dataDir, at } = spikeFixture({ issues: [issue('CRM-1', { description: gates({ after: ['CRM-9'] }) })] });
   const { runId } = JSON.parse((await run(['begin', PROJECT_URL], deps)).stdout);
   const dir = join(home, SLUG, 'runs', runId);
   at('2026-11-10T10:01:00.000Z');

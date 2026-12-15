@@ -131,6 +131,10 @@ Write the input as JSON in the scratchpad, never in the repo:
     card gate. Drop a live gate that only waits on one of them (deploy it or
     merge it first), even when the spike wrote it: never keep it word for
     word. The CLI refuses a gate whose `ref` is `linear:<one of them>`.
+  - **Gates never loop.** The CLI reads every card's order lines and refuses
+    (exit 4) when they and the gates being recorded make two cards each wait
+    on the other, naming each wait. Fix the order line in Linear or drop the
+    gate; never keep both.
   - Every gate carries `evidence`: the file read and what it does, or the
     command or query run and its result. The CLI refuses a gate without it
     (exit 4). The `text` and `es` state the traced outcome; file paths stay
@@ -148,6 +152,10 @@ Write the input as JSON in the scratchpad, never in the repo:
   - Leave it out where the item's text is unchanged; the CLI reuses the card's
     translation of the same text.
   - Write no history ("se movió a …"). The block says what the card builds now.
+  - State no order in it: none of sale después de, usa el contrato de, depende
+    de, espera a, necesita, bloquea, habilita or gates: followed by a card.
+    Only the order section holds an order, so the CLI refuses such a line,
+    given or reused, as a missing translation.
 - **piiInLogs:** the paths that log patient data, when there are any.
 - **drafts:** the comments and cards you would send, in Chilean Spanish, for
   the user to send.
@@ -177,7 +185,7 @@ When the dry run is clean, run the same command with `--write`.
 | 1 | Linear or an internal error |
 | 2 | Usage |
 | 3 | No Linear key (`LINEAR_API_KEY` or `~/.config/keiron-planner/linear.key`) |
-| 4 | Invalid input, a gate on a card it ships after, missing translations, or commits that cannot be picked. Nothing was written |
+| 4 | Invalid input, a gate on a card it ships after, gates that loop, missing translations, or commits that cannot be picked. Nothing was written |
 | 5 | Refused: the card is in another project, the description has two blocks or an unterminated one, or the card changed while recording. Nothing was written to Linear |
 | 6 | Unverified: Linear did not show the block, or the rest of the description changed. The backup has the old block |
 
