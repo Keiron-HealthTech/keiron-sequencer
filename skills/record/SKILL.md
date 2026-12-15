@@ -103,7 +103,8 @@ Write the input as JSON in the scratchpad, never in the repo:
   "decisions": [{ "text": "… and why, with the evidence", "es": "…" }],
   "findings": [{ "kind": "risk", "text": "…" }],
   "priorFindings": [{ "text": "<a finding of the live record that no longer holds, word for word>", "outcome": "resolved" }],
-  "openDecisions": [{ "text": "…", "impact": "gate", "owner": "people", "evidence": "…", "es": "…" }],
+  "openDecisions": [{ "text": "…", "impact": "gate", "type": "env", "owner": "people", "evidence": "…", "es": "…" }],
+  "orders": [{ "after": "CRM-…", "kind": "deploy", "evidence": "…" }],
   "piiInLogs": [],
   "drafts": { "comments": [{ "card": "CRM-…", "text": "…" }], "newCards": [{ "title": "…", "description": "…" }] }
 }
@@ -123,12 +124,28 @@ Write the input as JSON in the scratchpad, never in the repo:
   - **`impact: "gate"`** is something outside the PR that people must do or
     decide before merging or deploying: infrastructure to create, a variable
     to set, an approval, a rollout choice. It never blocks starting the card.
+  - **A gate holds one ask.** Split a step that asks for two things into one
+    gate each, even when the PR description writes them as one sentence.
+    "Create the request-logs bucket in the infrastructure repo and set
+    AWS_S3_REQUEST_LOGS_BUCKET in every environment; until then the middleware
+    writes nothing" is two gates, and each keeps the consequence that applies
+    to it.
+  - **`type: "env"`** is a variable or secret to set in the environments of
+    the card's own repo, and nothing else. A PR whose only open gates are
+    `env` may go to review; it still does not merge until they are done.
+  - **`type: "other"`** is every other gate: infrastructure or a change in
+    another repo, an approval, a rollout choice, an order between the card's own
+    deploys (the migration before the code).
+  - The CLI refuses a gate without a `type` (exit 4).
   - **Never a gate:** a stacked base or retargeting it, reviews, CI, a rebase,
-    or anything else the PR and GitHub already show and enforce. An order
-    with another card is a blocks relation, not an open decision.
+    or anything else the PR and GitHub already show and enforce.
+  - **A gate that only waits on another card merging is an order,** in
+    `orders`, never in `openDecisions`.
   - **A card it ships after is already a gate.** `shipsAfter` lists the cards
-    the description says the card ships after; next and start show each as a
-    card gate. Drop a live gate that only waits on one of them (deploy it or
+    the description says the card ships after and the orders harvest decided
+    for it (`orders` in the first run's output, which the CLI writes into the
+    block); next, start and Shipyard show each as a card gate, which clears
+    when that card's PR merges. Drop a live gate that only waits on one of them (deploy it or
     merge it first), even when the spike wrote it: never keep it word for
     word. The CLI refuses a gate whose `ref` is `linear:<one of them>`.
   - **Gates never loop.** The CLI reads every card's order lines and refuses
@@ -142,6 +159,14 @@ Write the input as JSON in the scratchpad, never in the repo:
   - **`design` and `detail`** are for questions the build left open.
   - **Defaults:** `status` is `open`, `owner` is `people`, `eliminated` is `[]`
     and `ref` is `linear:<CARD>`.
+- **orders:** an order with another card that the build found and the card
+  does not say yet: `after` is the other card, `kind` is `deploy` (it merges
+  and deploys after it) or `contract` (it calls a route, message or event that
+  card adds), and `evidence` the file read or call that shows it. The CLI
+  writes "Sale después de" or "Usa el contrato de" in the block's
+  "Orden con otras tarjetas" and adds the edge to `harvest.json`. A card
+  whose code this one needs is a stacked base, not an order: the CLI refuses
+  a pair `harvest.json` has as a `code` edge (exit 4).
 - **findings and priorFindings:**
   - A finding of the live record that still holds is repeated word for word in
     `findings`.
@@ -185,7 +210,7 @@ When the dry run is clean, run the same command with `--write`.
 | 1 | Linear or an internal error |
 | 2 | Usage |
 | 3 | No Linear key (`LINEAR_API_KEY` or `~/.config/keiron-planner/linear.key`) |
-| 4 | Invalid input, a gate on a card it ships after, gates that loop, missing translations, or commits that cannot be picked. Nothing was written |
+| 4 | Invalid input, a gate on a card it ships after, gates that loop, a gate without its evidence or type, missing translations, or commits that cannot be picked. Nothing was written |
 | 5 | Refused: the card is in another project, the description has two blocks or an unterminated one, or the card changed while recording. Nothing was written to Linear |
 | 6 | Unverified: Linear did not show the block, or the rest of the description changed. The backup has the old block |
 

@@ -144,7 +144,7 @@ function spikeRecord() {
   };
 }
 
-function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pack = true, projectSlug = SLUG, failOn = null, markdown = { starBullets: true }, live = spikeRecord(), extraRepos = {}, others = [] } = {}) {
+function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pack = true, projectSlug = SLUG, failOn = null, markdown = { starBullets: true }, live = spikeRecord(), extraRepos = {}, others = [], harvest = null } = {}) {
   const repo = repoWithCard();
   const home = tempDir('keiron-sequencer-record-home-');
   writeFileSync(join(home, 'config.json'), JSON.stringify({
@@ -161,6 +161,7 @@ function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pac
       questions: [{ id: 'q1', text: 'How long?', evidence: [], options: [], owner: 'people', answer: { outcome: 'Rows are kept for 90 days', answeredAt: '2026-12-01T00:00:00Z' } }],
     }));
   }
+  if (harvest) writeFileSync(join(dir, 'harvest', 'harvest.json'), JSON.stringify({ schemaVersion: 1, project: { slug: SLUG }, ...harvest }));
   writeFileSync(join(dir, 'harvest', 'notes.es.json'), JSON.stringify({ schemaVersion: 1, cards: {
     [CARD]: { d9: { source: textSource({ text: 'Rows are kept for 90 days.' }), es: 'Las filas se guardan 90 días.' } },
   } }));
@@ -169,7 +170,7 @@ function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pac
     decisions: [{ text: 'The thing lives in src/thing.js.', es: 'La cosa vive en src/thing.js.' }],
     findings: [],
     priorFindings: [{ text: 'The spike guessed a secret in serverless.yml.', outcome: 'wrong', ref: 'patch' }],
-    openDecisions: [{ text: 'Doppler holds THING_URL in every environment.', impact: 'gate', evidence: 'src/thing.js reads process.env.THING_URL at boot.', es: 'Doppler tiene THING_URL en cada ambiente.' }],
+    openDecisions: [{ text: 'Doppler holds THING_URL in every environment.', impact: 'gate', type: 'env', evidence: 'src/thing.js reads process.env.THING_URL at boot.', es: 'Doppler tiene THING_URL en cada ambiente.' }],
     drafts: { comments: [{ card: CARD, text: 'El alcance cambió: ahora usa Doppler.' }] },
     ...input,
   };
@@ -381,6 +382,31 @@ test('a gate with no evidence is refused with exit 4; an open question needs non
   }
 });
 
+test('a gate with no type is refused with exit 4 and names the item', async () => {
+  const untyped = setup({ input: { openDecisions: [{ text: 'Doppler holds THING_URL in every environment.', impact: 'gate',
+    evidence: 'src/thing.js reads process.env.THING_URL at boot.', es: 'Doppler tiene THING_URL en cada ambiente.' }] } });
+  try {
+    const r = await untyped.cli('--write');
+    assert.equal(r.code, 4, r.stderr);
+    assert.match(r.stderr, /openDecisions\[0\]\.type: a gate needs its type, env or other/);
+    assert.equal(untyped.linear.mutations.length, 0);
+  } finally {
+    untyped.dispose();
+  }
+});
+
+test('a gate keeps its type in the record', async () => {
+  const s = setup();
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    const record = JSON.parse(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'));
+    assert.equal(record.openDecisions[0].type, 'env');
+  } finally {
+    s.dispose();
+  }
+});
+
 test('a gate keeps its evidence in the record', async () => {
   const s = setup();
   try {
@@ -515,7 +541,7 @@ test('gates that close a loop are refused with exit 4 before any write, naming e
   const other = (identifier, after) => ({ identifier, title: `Card ${identifier}`, url: `https://linear.app/x/issue/${identifier}`, description: gates({ after }) });
   const cases = [
     [{ others: [other('ABC-1', [CARD])] }, 'ABC-1, ABC-2: ABC-1 ships after ABC-2 (its order line), ABC-2 ships after ABC-1 (its order line)'],
-    [{ others: [other('ABC-1', []), other('ABC-3', [CARD])], input: { openDecisions: [{ text: 'Deploy ABC-3 first.', impact: 'gate', ref: 'linear:ABC-3', evidence: 'src/thing.js calls ABC-3.', es: 'Desplegar ABC-3 antes.' }] } },
+    [{ others: [other('ABC-1', []), other('ABC-3', [CARD])], input: { openDecisions: [{ text: 'Deploy ABC-3 first.', impact: 'gate', type: 'other', ref: 'linear:ABC-3', evidence: 'src/thing.js calls ABC-3.', es: 'Desplegar ABC-3 antes.' }] } },
       'ABC-2, ABC-3: ABC-2 ships after ABC-3 (openDecisions[0]), ABC-3 ships after ABC-2 (its order line)'],
   ];
   for (const [over, loop] of cases) {
@@ -533,7 +559,7 @@ test('gates that close a loop are refused with exit 4 before any write, naming e
 });
 
 test('a gate on a card the card ships after is refused with exit 4 before any write', async () => {
-  const gate = { text: 'Deploy ABC-1 before this card.', impact: 'gate', ref: 'linear:ABC-1', evidence: 'src/thing.js calls the route ABC-1 adds.', es: 'Desplegar ABC-1 antes de esta tarjeta.' };
+  const gate = { text: 'Deploy ABC-1 before this card.', impact: 'gate', type: 'other', ref: 'linear:ABC-1', evidence: 'src/thing.js calls the route ABC-1 adds.', es: 'Desplegar ABC-1 antes de esta tarjeta.' };
   for (const description of [`${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, `${PEOPLE_TEXT}\n\n${gates({ after: ['ABC-1'] })}`]) {
     const s = setup({ description, input: { openDecisions: [gate] } });
     try {
@@ -548,10 +574,84 @@ test('a gate on a card the card ships after is refused with exit 4 before any wr
   }
 });
 
+const harvestOf = s => JSON.parse(readFileSync(join(s.dir, 'harvest', 'harvest.json'), 'utf8'));
+
+test('an order harvest decided for a started card is written in its block, and a gate on that card is refused', async () => {
+  const harvest = { edges: [
+    { from: 'ABC-1', to: CARD, kind: 'contract', evidence: 'src/thing.js calls the route ABC-1 adds.' },
+    { from: 'ABC-3', to: CARD, kind: 'code', evidence: 'Same file.' },
+    { from: 'ABC-4', to: CARD, kind: 'deploy', evidence: 'Held.', hold: 'not yet' },
+  ] };
+  const plain = setup({ description: PEOPLE_TEXT, harvest });
+  try {
+    const r = await plain.cli();
+    assert.equal(r.code, 0, r.stderr);
+    const out = parse(r);
+    assert.match(out.block.after, /\*\*ABC-1\.\*\* Usa el contrato de ABC-1/);
+    assert.doesNotMatch(out.block.after, /ABC-3|ABC-4/);
+  } finally {
+    plain.dispose();
+  }
+  const gate = { text: 'ABC-1 must be in production before this card deploys.', impact: 'gate', type: 'other', ref: 'linear:ABC-1',
+    evidence: 'src/thing.js calls the route ABC-1 adds.', es: 'ABC-1 debe estar en producción antes de desplegar esta tarjeta.' };
+  const gated = setup({ description: PEOPLE_TEXT, harvest, input: { openDecisions: [gate] } });
+  try {
+    const r = await gated.cli('--write');
+    assert.equal(r.code, 4, r.stderr);
+    assert.match(r.stderr, /is a gate on ABC-1, which the card already ships after: drop it/);
+    assert.equal(gated.linear.mutations.length, 0);
+  } finally {
+    gated.dispose();
+  }
+});
+
+test('an order found while building is written in the block and added to harvest.json, and a gate on it is refused', async () => {
+  const order = { after: 'ABC-5', kind: 'deploy', evidence: 'src/thing.js reads the column ABC-5 adds.' };
+  const s = setup({ description: PEOPLE_TEXT, harvest: { edges: [] }, input: { orders: [order] } });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(await descriptionOf(s), /\*\*ABC-5\.\*\* Sale después de ABC-5: no necesita su código\./);
+    assert.deepEqual(harvestOf(s).edges, [{ from: 'ABC-5', to: CARD, kind: 'deploy', evidence: order.evidence, ref: `record ${CARD}` }]);
+  } finally {
+    s.dispose();
+  }
+  const gate = { text: 'Deploy ABC-5 first.', impact: 'gate', type: 'other', ref: 'linear:ABC-5', evidence: order.evidence, es: 'Desplegar ABC-5 primero.' };
+  const gated = setup({ description: PEOPLE_TEXT, harvest: { edges: [] }, input: { orders: [order], openDecisions: [gate] } });
+  try {
+    const r = await gated.cli('--write');
+    assert.equal(r.code, 4, r.stderr);
+    assert.match(r.stderr, /is a gate on ABC-5, which the card already ships after: drop it/);
+    assert.deepEqual(harvestOf(gated).edges, []);
+  } finally {
+    gated.dispose();
+  }
+});
+
+test('an order the record step cannot write is refused with exit 4 before any write', async () => {
+  const table = [
+    [{ after: CARD, kind: 'deploy', evidence: 'x' }, /orders\[0\]\.after/],
+    [{ after: 'ABC-5', kind: 'code', evidence: 'x' }, /orders\[0\]\.kind/],
+    [{ after: 'ABC-5', kind: 'deploy' }, /orders\[0\]\.evidence/],
+    [{ after: 'ABC-3', kind: 'deploy', evidence: 'x' }, /orders\[0\]: harvest\.json has ABC-3 -> ABC-2 as a code edge/],
+  ];
+  for (const [order, expected] of table) {
+    const s = setup({ description: PEOPLE_TEXT, harvest: { edges: [{ from: 'ABC-3', to: CARD, kind: 'code', evidence: 'Same file.' }] }, input: { orders: [order] } });
+    try {
+      const r = await s.cli('--write');
+      assert.equal(r.code, 4, JSON.stringify(order) + r.stderr);
+      assert.match(r.stderr, expected);
+      assert.equal(s.linear.mutations.length, 0);
+    } finally {
+      s.dispose();
+    }
+  }
+});
+
 test('a gate on the card itself or an unrelated card, or a design question on a card it ships after, is kept', async () => {
   const s = setup({ input: { openDecisions: [
-    { text: 'Doppler holds THING_URL in every environment.', impact: 'gate', evidence: 'src/thing.js reads process.env.THING_URL at boot.', es: 'Doppler tiene THING_URL en cada ambiente.' },
-    { text: 'Ops grants the field right first.', impact: 'gate', ref: 'linear:ABC-7', evidence: 'src/thing.js checks the field right.', es: 'Ops otorga primero el permiso del campo.' },
+    { text: 'Doppler holds THING_URL in every environment.', impact: 'gate', type: 'env', evidence: 'src/thing.js reads process.env.THING_URL at boot.', es: 'Doppler tiene THING_URL en cada ambiente.' },
+    { text: 'Ops grants the field right first.', impact: 'gate', type: 'other', ref: 'linear:ABC-7', evidence: 'src/thing.js checks the field right.', es: 'Ops otorga primero el permiso del campo.' },
     { text: 'Should the chip reuse what ABC-1 adds?', impact: 'design', ref: 'linear:ABC-1', es: '¿El chip reutiliza lo que agrega ABC-1?' },
   ] } });
   try {
