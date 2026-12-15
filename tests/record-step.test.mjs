@@ -406,7 +406,7 @@ test('a gate with no type is refused with exit 4 and names the item', async () =
   try {
     const r = await untyped.cli('--write');
     assert.equal(r.code, 4, r.stderr);
-    assert.match(r.stderr, /openDecisions\[0\]\.type: a gate needs its type, env or other/);
+    assert.match(r.stderr, /openDecisions\[0\]\.type: a gate needs its type, env, infra or other/);
     assert.equal(untyped.linear.mutations.length, 0);
   } finally {
     untyped.dispose();
@@ -420,6 +420,19 @@ test('a gate keeps its type in the record', async () => {
     assert.equal(r.code, 0, r.stderr);
     const record = JSON.parse(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'));
     assert.equal(record.openDecisions[0].type, 'env');
+  } finally {
+    s.dispose();
+  }
+});
+
+test('an infra gate is recorded with its type', async () => {
+  const s = setup({ input: { openDecisions: [{ text: 'infra-cdk creates the request-logs bucket in every environment.', impact: 'gate', type: 'infra',
+    evidence: 'src/logs.js writes to the bucket named by AWS_S3_REQUEST_LOGS_BUCKET.', es: 'infra-cdk crea el bucket de request-logs en cada ambiente.' }] } });
+  try {
+    const r = await s.cli('--write');
+    assert.equal(r.code, 0, r.stderr);
+    const record = JSON.parse(readFileSync(join(s.dir, `${CARD}.json`), 'utf8'));
+    assert.equal(record.openDecisions[0].type, 'infra');
   } finally {
     s.dispose();
   }

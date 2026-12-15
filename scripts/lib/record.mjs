@@ -7,7 +7,7 @@ export const CASE_SOURCES = ['engram', 'linear', 'patch'];
 export const OPEN_DECISION_IMPACTS = ['design', 'detail', 'gate'];
 export const OPEN_DECISION_STATUSES = ['open', 'narrowed'];
 export const OPEN_DECISION_OWNERS = ['people', 'code'];
-export const GATE_TYPES = ['env', 'other'];
+export const GATE_TYPES = ['env', 'infra', 'other'];
 export const PRIOR_FINDING_OUTCOMES = ['holds', 'resolved', 'wrong'];
 // What a respike audit found for an old case or decision of a card it did not re-spike. The PR check, before the run, holds
 // a built card's record against its PR (holds, moved to the card that owns it, or not-built); the fresh check, after the run, holds every such card against
