@@ -208,7 +208,7 @@ export const checkStepNotes = notes => [
     ? [`notes.openDecisions[${i}].evidence: a gate needs the file read, command or query run that shows its outcome`]
     : [])),
   ...(Array.isArray(notes.openDecisions) ? notes.openDecisions : []).flatMap((d, i) => (isObject(d) && d.impact === 'gate' && !('type' in d)
-    ? [`notes.openDecisions[${i}].type: a gate needs its type, env or other`]
+    ? [`notes.openDecisions[${i}].type: a gate needs its type, env, infra or other`]
     : [])),
 ];
 

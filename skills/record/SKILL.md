@@ -133,9 +133,13 @@ Write the input as JSON in the scratchpad, never in the repo:
   - **`type: "env"`** is a variable or secret to set in the environments of
     the card's own repo, and nothing else. A PR whose only open gates are
     `env` may go to review; it still does not merge until they are done.
-  - **`type: "other"`** is every other gate: infrastructure or a change in
-    another repo, an approval, a rollout choice, an order between the card's own
-    deploys (the migration before the code).
+  - **`type: "infra"`** is infrastructure created outside the PR, in each
+    environment: a CDK stack in the infrastructure repo, or an AWS resource made
+    directly (a bucket, a queue, a Lambda, an ECR repository, an IAM role, a
+    Secrets Manager entry).
+  - **`type: "other"`** is every other gate: a change in another repo that is
+    not infrastructure, an approval, a rollout choice, an order between the
+    card's own deploys (the migration before the code).
   - The CLI refuses a gate without a `type` (exit 4).
   - **Never a gate:** a stacked base or retargeting it, reviews, CI, a rebase,
     or anything else the PR and GitHub already show and enforce.

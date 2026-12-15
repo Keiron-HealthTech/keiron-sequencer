@@ -51,6 +51,7 @@ test('a gate holds one ask and says its type', () => {
   says('A gate holds one ask.');
   says('Split a step that asks for two things into one gate each');
   says('`type: "env"`');
+  says('`type: "infra"`');
   says('`type: "other"`');
   says('The CLI refuses a gate without a `type`');
 });

@@ -265,7 +265,9 @@ reports nothing; run it again.
      cannot trace stays a `detail` question saying what is unknown, never a
      gate. A gate holds one ask, so split a step that asks for two things,
      and give each its `type`: `env` for a variable or secret to set in the
-     environments of the card's own repo, `other` for anything else. A gate blocks merging or deploying the card, never
+     environments of the card's own repo, `infra` for infrastructure created
+     outside the PR (a CDK stack, or an AWS resource made directly), `other` for
+     anything else. A gate blocks merging or deploying the card, never
      building it, so it counts toward no verdict, route or pack question;
      /keiron-sequencer:next and /keiron-sequencer:start show it as a
      condition to clear before merge or deploy. Never write a gate that only
