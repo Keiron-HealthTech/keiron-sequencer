@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readOnlySubcommands } from './helpers/fake-git.mjs';
+import { gates } from './helpers/gate-text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 import { appRepo, blocksIt, fakeNextFixture, folder, M1, nextIssue, PROJECT_URL, SENTINEL, SLUG } from './helpers/next-fixture.mjs';
 import { startRecord } from './helpers/start-fixture.mjs';
@@ -245,8 +246,8 @@ test('a card named only in a "Usa el contrato de" line is read like a blocker: i
   const draft = n => JSON.stringify({ number: n, state: 'OPEN', isDraft: true, mergedAt: null, baseRefName: 'main', headRefName: 'feature-x', title: 'Adds the route', url: `https://github.com/acme/app/pull/${n}` });
   const f = fixture(t, {
     issues: [
-      nextIssue('ABC-1', { description: 'Usa el contrato de OPS-9.' }),
-      nextIssue('ABC-2', { description: 'Usa el contrato de ABC-3.' }),
+      nextIssue('ABC-1', { description: gates({ contract: ['OPS-9'] }) }),
+      nextIssue('ABC-2', { description: gates({ contract: ['ABC-3'] }) }),
       nextIssue('ABC-3', { state: { name: 'In Progress', type: 'started' }, attachments: link(73) }),
       nextIssue('OPS-9', { projectId: 'other-project', title: 'Infra' }),
     ],

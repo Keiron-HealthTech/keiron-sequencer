@@ -307,8 +307,8 @@ Show, in this order:
   (a blocker above it, listed in `spikedAncestors`, is spiked in this run,
   so its old patch would land on code that spike changes).
 - The `gates`: each blocks relation into a run card that is no code
-  dependency, with its `kind`: `ships-after` (the card's description says
-  "Sale después de" or "Usa el contrato de" the blocker) or `other-repo` (the blocker's work is all in
+  dependency, with its `kind`: `ships-after` (the card's order section has the
+  "Sale después de" or "Usa el contrato de" line on the blocker) or `other-repo` (the blocker's work is all in
   other repos than the card's, read from title or `Repo:` line, spike record,
   PRs and pushed branches). A gate blocker is no ancestor: nothing of it is
   replayed, spiked, based or ordered under the card, which spikes from the

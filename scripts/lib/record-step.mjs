@@ -1,7 +1,7 @@
 import { canonicalJson, caseSource, normalizeDescription, renderNotesBlock, replaceNotesBlock, textSource, unlinked, withoutNotesBlock } from './harvest.mjs';
 import { cardSizes } from './patch-stats.mjs';
 import { canonicalRecord, validateRecord } from './record.mjs';
-import { ORDER_HEADING as ORDER_TITLE, orderNoteProblems } from './next/text.mjs';
+import { ORDER_HEADING as ORDER_TITLE, ORDER_WORDS, orderNoteProblems, orderPhrases } from './next/text.mjs';
 import { checkNotes } from './spike/build-record.mjs';
 import { deriveRepo, mergeRiskAreas, riskAreas } from './spike/derive.mjs';
 import { checkPackAnswers, packRef } from './spike/pack-answers.mjs';
@@ -226,7 +226,10 @@ export function translate(record, given, current = {}) {
       const id = `${prefix}${i + 1}`;
       const source = sourceOf(kind, item);
       const es = givenAt.get(`${kind}:${i}`);
-      if (isText(es)) {
+      const phrases = orderPhrases(isText(es) ? es : bySource.get(source) ?? '');
+      if (phrases.length) {
+        missing.push({ id, kind, reason: `its es states an order (${phrases.map(p => `"${p}"`).join(', ')}), which only the order section may hold: reword it without ${ORDER_WORDS}` });
+      } else if (isText(es)) {
         if (/[\r\n]/.test(es) || es.includes('+++') || /^\s*#/.test(es)) missing.push({ id, kind, reason: 'its es must be one line, with no +++ and no heading' });
         else { cardNotes[id] = { source, es: es.trim() }; written.push(id); }
       } else if (bySource.has(source)) {

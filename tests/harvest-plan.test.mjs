@@ -5,6 +5,7 @@ import {
   caseSource, computePlan, descriptionHash, liveIndex, normalizeDescription, renderNotesBlock, renderReview, textSource, unlinked,
 } from '../scripts/lib/harvest.mjs';
 import { markers } from '../scripts/lib/next/text.mjs';
+import { gates } from './helpers/gate-text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 
 guardNetwork();
@@ -112,7 +113,7 @@ test('a live code edge implied only through a deploy or gate edge stays, since r
 
   const viaLiveLine = plan({ edges: [e('CRM-2', 'CRM-3')] },
     world(['CRM-1', 'CRM-2', 'CRM-3'], [['CRM-1', 'CRM-2'], ['CRM-1', 'CRM-3']], {
-      descriptions: { 'CRM-2': 'Sale después de CRM-1: no necesita su código.' },
+      descriptions: { 'CRM-2': gates({ after: ['CRM-1'] }) },
     }));
   assert.deepEqual(viaLiveLine.plan.ops.map(op => op.id), ['rel+:CRM-2>CRM-3']);
 });
@@ -120,7 +121,7 @@ test('a live code edge implied only through a deploy or gate edge stays, since r
 test('a live deploy edge the adds imply through any chain is removed, since the chain already orders the two cards', () => {
   const r = plan({ edges: [e('CRM-1', 'CRM-2', { kind: 'gate' }), e('CRM-2', 'CRM-3')] },
     world(['CRM-1', 'CRM-2', 'CRM-3'], [['CRM-1', 'CRM-3']], {
-      descriptions: { 'CRM-3': 'Sale después de CRM-1: no necesita su código.' },
+      descriptions: { 'CRM-3': gates({ after: ['CRM-1'] }) },
     }));
   assert.deepEqual(r.plan.ops.find(op => op.type === 'relation.delete'),
     removedAsRedundant('CRM-1', 'CRM-3', 'CRM-1 → CRM-2 → CRM-3', ['r1']));
@@ -322,6 +323,18 @@ test('a missing translation, two notes blocks or a card with no record refuse th
   assert.deepEqual(messages(plan({ notes: ['CRM-3'] }, w, { records: RECORDS, notes: translated('CRM-1') })),
     ['notes: CRM-3 has no live record with cases or decisions on the project map']);
   assert.deepEqual(plan({ notes: [] }, w, { records: RECORDS, notes: null }).plan.ops, []);
+});
+
+test('a note that states an order refuses its card\'s notes: only the order section may hold one', () => {
+  const w = world(['CRM-1', 'CRM-2'], [], { descriptions: { 'CRM-1': 'Texto.', 'CRM-2': 'Texto.' } });
+  const notes = { schemaVersion: 1, cards: { ...translated('CRM-1').cards, ...translatedAs('CRM-2', { c1: 'La otra mitad sale después de CRM-1.' }).cards } };
+  const r = plan({ notes: 'all' }, w, { records: RECORDS, notes });
+  assert.equal(r.plan, null);
+  assert.deepEqual(r.refusals, [{
+    kind: 'notes-order-phrase', card: 'CRM-2', case: 'c1',
+    message: 'CRM-2 c1: its Spanish text states an order ("sale después de CRM-1"), which only the order section may hold: '
+      + 'reword it in notes.es.json without sale después de, usa el contrato de, depende de, espera a, necesita, bloquea, habilita or gates:',
+  }]);
 });
 
 test('a selected card whose notes header has no closing +++ refuses the plan instead of appending a second block', () => {

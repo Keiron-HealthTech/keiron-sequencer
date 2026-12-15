@@ -145,7 +145,8 @@ Show, in this order:
   every blocker `warning` (for example a blocker merged on GitHub whose card
   is still open in Linear). List `skippedBlockers`.
 - The `gates`, as "before merge or deploy": each `card` gate (a blocker the
-  card only ships after, written "Sale después de <CARD>" in its text, or a
+  card only ships after, written "Sale después de <CARD>" as the order line on
+  that card under "Orden con otras tarjetas", or a
   blocker whose work is all in other repos than the card's, which no branch
   can stack on: it is no blocker and gives no base, so the card starts from
   the default branch)
@@ -159,7 +160,7 @@ Show, in this order:
   before building, and hand the workflow each card gate's `work` and `read`.
   `--blocker <CARD>` makes such a card a code blocker again.
 - A `contract` gate (`contract: true`, written "Usa el contrato de <CARD>"
-  in the card) is a card gate whose card uses what the blocker adds: a
+  as its order line) is a card gate whose card uses what the blocker adds: a
   route, a queue message or an event. Show its `use` and carry it to the
   workflow as a build instruction: read the blocker's diff with `read`,
   build against the interface it defines (path, params, message or event,

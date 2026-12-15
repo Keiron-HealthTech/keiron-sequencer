@@ -9,6 +9,7 @@ import { validateRecord } from '../scripts/lib/record.mjs';
 import { carryPackAnswers, nextDescription, ordersOf, ownCommits, priorFindingsFor, translate } from '../scripts/lib/record-step.mjs';
 import { fakeLinearStore } from './helpers/fake-linear.mjs';
 import { makeRepo, tempDir } from './helpers/git-sandbox.mjs';
+import { gates } from './helpers/gate-text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 
 guardNetwork();
@@ -91,6 +92,18 @@ test('translate reuses a translation of the same text under another id, and list
   assert.deepEqual(t.missing.map(m => m.id), ['d2']);
 });
 
+test('translate refuses a note that states an order, given or reused: only the order section may hold one', () => {
+  const record = { cases: [], decisions: [{ text: 'split' }, { text: 'keep' }], openDecisions: [] };
+  const current = { d1: { source: textSource({ text: 'split' }), es: 'La otra mitad sale después de ABC-4 y ABC-9.' } };
+  const t = translate(record, [{ kind: 'decision', index: 1, es: 'Esta parte necesita ABC-4.' }], current);
+  assert.deepEqual(t.cardNotes, {});
+  assert.deepEqual(t.missing.map(m => [m.id, m.reason]), [
+    ['d1', 'its es states an order ("sale después de ABC-4 y ABC-9"), which only the order section may hold: reword it without sale después de, usa el contrato de, depende de, espera a, necesita, bloquea, habilita or gates:'],
+    ['d2', 'its es states an order ("necesita ABC-4"), which only the order section may hold: reword it without sale después de, usa el contrato de, depende de, espera a, necesita, bloquea, habilita or gates:'],
+  ]);
+  assert.deepEqual(translate(record, [{ kind: 'decision', index: 1, es: 'No necesita ABC-4.' }], { d1: { ...current.d1, es: 'Dividir la tarjeta.' } }).missing, []);
+});
+
 test('ordersOf reads the order notes as Linear stores them, without their escapes', () => {
   const block = '+++ Notas del agente\n\n**Decisiones**\n\n* **d1.** x\n\n**Orden con otras tarjetas**\n\n* **ABC-1.** Sale después de ABC-1: no necesita su código.\n* **ABC-3.** Lee deal.id y crm\\_logs.\n\n+++';
   assert.deepEqual(ordersOf(block), [
@@ -131,7 +144,7 @@ function spikeRecord() {
   };
 }
 
-function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pack = true, projectSlug = SLUG, failOn = null, markdown = { starBullets: true }, live = spikeRecord(), extraRepos = {} } = {}) {
+function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pack = true, projectSlug = SLUG, failOn = null, markdown = { starBullets: true }, live = spikeRecord(), extraRepos = {}, others = [] } = {}) {
   const repo = repoWithCard();
   const home = tempDir('keiron-sequencer-record-home-');
   writeFileSync(join(home, 'config.json'), JSON.stringify({
@@ -164,7 +177,7 @@ function setup({ description = `${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, input = {}, pac
   writeFileSync(inputPath, JSON.stringify(body));
   const linear = fakeLinearStore({
     project: { id: 'project-uuid', slugId: projectSlug, name: 'Sample', url: 'u' },
-    issues: [{ identifier: CARD, title: 'Build the thing', url: 'https://linear.app/x/issue/ABC-2', description }],
+    issues: [{ identifier: CARD, title: 'Build the thing', url: 'https://linear.app/x/issue/ABC-2', description }, ...others],
     markdown, failOn,
   });
   const cli = (...extra) => run([SLUG, CARD, '--input', inputPath, '--repo', 'app', ...extra], {
@@ -498,9 +511,30 @@ test('usage errors exit 2 and a missing Linear key exits 3', async () => {
   assert.equal((await run([SLUG, CARD, '--input', 'x', '--repo', 'app'], { env: {}, keyFile: '/nonexistent/key' })).code, 3);
 });
 
+test('gates that close a loop are refused with exit 4 before any write, naming each wait', async () => {
+  const other = (identifier, after) => ({ identifier, title: `Card ${identifier}`, url: `https://linear.app/x/issue/${identifier}`, description: gates({ after }) });
+  const cases = [
+    [{ others: [other('ABC-1', [CARD])] }, 'ABC-1, ABC-2: ABC-1 ships after ABC-2 (its order line), ABC-2 ships after ABC-1 (its order line)'],
+    [{ others: [other('ABC-1', []), other('ABC-3', [CARD])], input: { openDecisions: [{ text: 'Deploy ABC-3 first.', impact: 'gate', ref: 'linear:ABC-3', evidence: 'src/thing.js calls ABC-3.', es: 'Desplegar ABC-3 antes.' }] } },
+      'ABC-2, ABC-3: ABC-2 ships after ABC-3 (openDecisions[0]), ABC-3 ships after ABC-2 (its order line)'],
+  ];
+  for (const [over, loop] of cases) {
+    const s = setup({ description: `${PEOPLE_TEXT}\n\n${gates({ after: ['ABC-1'] })}`, ...over });
+    try {
+      const r = await s.cli('--write');
+      assert.equal(r.code, 4, r.stderr);
+      assert.ok(r.stderr.includes(`the gates close a loop among ${loop}`), r.stderr);
+      assert.equal(existsSync(join(s.dir, 'runs')), false);
+      assert.equal(s.linear.mutations.length, 0);
+    } finally {
+      s.dispose();
+    }
+  }
+});
+
 test('a gate on a card the card ships after is refused with exit 4 before any write', async () => {
   const gate = { text: 'Deploy ABC-1 before this card.', impact: 'gate', ref: 'linear:ABC-1', evidence: 'src/thing.js calls the route ABC-1 adds.', es: 'Desplegar ABC-1 antes de esta tarjeta.' };
-  for (const description of [`${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, `${PEOPLE_TEXT}\n\nSale después de ABC-1.`]) {
+  for (const description of [`${PEOPLE_TEXT}\n\n${OLD_BLOCK}`, `${PEOPLE_TEXT}\n\n${gates({ after: ['ABC-1'] })}`]) {
     const s = setup({ description, input: { openDecisions: [gate] } });
     try {
       const r = await s.cli('--write');
