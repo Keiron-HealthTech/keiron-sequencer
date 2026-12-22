@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  caseSource, computePlan, descriptionHash, liveIndex, normalizeDescription, renderNotesBlock, renderReview, textSource, unlinked,
+  SPIKE_NOTE, caseSource, computePlan, descriptionHash, liveIndex, normalizeDescription, renderNotesBlock, renderReview, textSource, unlinked,
 } from '../scripts/lib/harvest.mjs';
 import { markers } from '../scripts/lib/next/text.mjs';
 import { gates } from './helpers/gate-text.mjs';
@@ -410,7 +410,7 @@ test('an order note is written into both cards\' notes, also for a card with no 
   const blocks = Object.fromEntries(r.plan.ops.map(op => [op.card, op.after.block]));
   assert.deepEqual(Object.keys(blocks), ['CRM-1', 'CRM-3']);
   assert.equal(blocks['CRM-1'], [
-    '+++ Notas del agente', '', '**Casos de aceptación**', '', '- **c1.** Caso CRM-1 c1.', '- **c2.** Caso CRM-1 c2.', '',
+    '+++ Notas del agente', '', '**Hipótesis del spike (no son requisitos)**', '', SPIKE_NOTE, '', '- **c1.** Caso CRM-1 c1.', '- **c2.** Caso CRM-1 c2.', '',
     '**Orden con otras tarjetas**', '', `- **CRM-3.** ${order}`, '', '+++',
   ].join('\n'));
   assert.equal(blocks['CRM-3'], ['+++ Notas del agente', '', '**Orden con otras tarjetas**', '', `- **CRM-1.** ${order}`, '', '+++'].join('\n'));

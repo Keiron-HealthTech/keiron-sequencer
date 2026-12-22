@@ -64,7 +64,9 @@ test('the skill never shows a key, an auth header or the key file contents', () 
 
 test('the agent notes carry the cases, the decisions and the open decisions, translated and titled Notas del agente', () => {
   for (const anchor of [
-    '`decisions` and `openDecisions`', '`d1`', '`o1`', 'by position', 'Casos de aceptación', 'Decisiones', 'Decisiones abiertas',
+    '`decisions` and `openDecisions`', '`d1`', '`o1`', 'by position', 'Decisiones abiertas',
+    '«Decisiones del equipo»', '«Hipótesis del spike (no son requisitos)»', 'not binding requirements',
+    '«Lo que hace el PR»', '«Decisiones del PR»',
     '(abierta, la deciden personas)', '(acotada)', '+++ Notas del agente', 'replaced, not duplicated',
   ]) says(anchor);
 });

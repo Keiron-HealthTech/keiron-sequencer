@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  NOTES_TITLE, caseSource, itemsToTranslate, normalizeDescription, renderNotesBlock, replaceNotesBlock, textSource, validateNotes,
+  NOTES_TITLE, SPIKE_NOTE, caseSource, itemsToTranslate, normalizeDescription, renderNotesBlock, replaceNotesBlock, textSource, validateNotes,
 } from '../scripts/lib/harvest.mjs';
+import { orderPhrases } from '../scripts/lib/next/text.mjs';
 import { guardNetwork } from './helpers/no-network.mjs';
 
 guardNetwork();
@@ -40,7 +41,9 @@ test('itemsToTranslate lists the missing and the stale cases of live records, in
 const BLOCK = [
   '+++ Notas del agente',
   '',
-  '**Casos de aceptación**',
+  '**Hipótesis del spike (no son requisitos)**',
+  '',
+  SPIKE_NOTE,
   '',
   '- **c1.** Dado uno, cuando dos, entonces tres.',
   '- **c2.** Dado cuatro, cuando cinco, entonces seis.',
@@ -58,7 +61,7 @@ test('the notes block has the literal header, one bullet per case in case order,
   assert.throws(() => renderNotesBlock({ cases: [c('c3')] }, notesForCard), /c3/);
 });
 
-test('the block renders the three sections in Spanish', () => {
+test('the block renders its sections in Spanish, the spike\'s under its note', () => {
   const record = {
     cases: [c('c1')],
     decisions: [d('Keep one file.')],
@@ -73,8 +76,7 @@ test('the block renders the three sections in Spanish', () => {
   const notesForCard = Object.fromEntries(Object.entries(es).map(([id, text]) => [id, { source: 'x', es: text }]));
   assert.equal(renderNotesBlock(record, notesForCard), [
     '+++ Notas del agente', '',
-    '**Casos de aceptación**', '', '- **c1.** Caso uno.', '',
-    '**Decisiones**', '', '- **d1.** Un solo archivo.', '',
+    '**Hipótesis del spike (no son requisitos)**', '', SPIKE_NOTE, '', '- **c1.** Caso uno.', '- **d1.** Un solo archivo.', '',
     '**Decisiones abiertas**', '',
     '- **o1.** Quién lo ve. (abierta, la deciden personas)',
     '- **o2.** Qué teléfono gana. (acotada)',
@@ -83,6 +85,41 @@ test('the block renders the three sections in Spanish', () => {
     '', '+++',
   ].join('\n'));
   assert.throws(() => renderNotesBlock(record, { ...notesForCard, d1: undefined }), /d1/);
+});
+
+const HOLDS = { check: 'fresh', verdict: 'holds', note: 'n', runId: '20261122T100000Z', at: '2026-11-24T09:00:00.000Z' };
+const spanishOf = r => Object.fromEntries([...r.cases.map(x => x.id), ...r.decisions.map((_, i) => `d${i + 1}`)].map(id => [id, { source: 'x', es: `Texto ${id}.` }]));
+const headingsOf = r => renderNotesBlock(r, spanishOf(r)).split('\n').filter(l => l.startsWith('**')).map(l => l.slice(2, -2));
+const SPIKE_HEADINGS = ['Hipótesis del spike (no son requisitos)'];
+const BUILT_HEADINGS = ['Lo que hace el PR', 'Decisiones del PR'];
+
+test('a spike case is never published as an acceptance case, even when its source says the card text', () => {
+  const r = { origin: 'thin-spike', cases: [{ ...c('c1'), source: 'linear', ref: 'linear:CRM-1' }], decisions: [d('One.')] };
+  assert.deepEqual(headingsOf(r), SPIKE_HEADINGS);
+  assert.doesNotMatch(renderNotesBlock(r, spanishOf(r)), /aceptación/);
+  assert.match(SPIKE_NOTE, /No son requisitos vinculantes/);
+  assert.deepEqual(orderPhrases(SPIKE_NOTE), []);
+});
+
+test('a record written from the PR, or last audited as a built card, is published as what the PR does', () => {
+  const audited = kind => ({ check: 'fresh', kind });
+  const items = { cases: [{ ...c('c1'), audit: HOLDS }], decisions: [{ ...d('One.'), audit: HOLDS }] };
+  const fromPr = { origin: 'existing-pr', cases: [c('c1')], decisions: [d('One.')] };
+  assert.deepEqual(headingsOf(fromPr), BUILT_HEADINGS);
+  assert.ok(!renderNotesBlock(fromPr, spanishOf(fromPr)).includes(SPIKE_NOTE));
+  assert.deepEqual(headingsOf({ origin: 'thin-spike', ...items, audits: [audited('unbuilt'), audited('built')] }), BUILT_HEADINGS);
+  assert.deepEqual(headingsOf({ origin: 'thin-spike', ...items, audits: [audited('built'), audited('unbuilt')] }), SPIKE_HEADINGS);
+});
+
+test('a decision that records a pack answer is published first, as the team\'s, and keeps its id', () => {
+  const r = { origin: 'thin-spike', cases: [c('c1')], decisions: [d('From code.'), { text: 'Answered.', ref: 'pack:CRM-1#q1' }] };
+  assert.equal(renderNotesBlock(r, spanishOf(r)), [
+    '+++ Notas del agente', '',
+    '**Decisiones del equipo**', '', '- **d2.** Texto d2.', '',
+    `**${SPIKE_HEADINGS[0]}**`, '', SPIKE_NOTE, '', '- **c1.** Texto c1.', '- **d1.** Texto d1.', '',
+    '+++',
+  ].join('\n'));
+  assert.deepEqual(headingsOf({ ...r, origin: 'existing-pr' }), ['Decisiones del equipo', ...BUILT_HEADINGS]);
 });
 
 test('a legacy-titled block is replaced, not duplicated', () => {

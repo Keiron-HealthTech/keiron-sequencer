@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { applyPlan, undoRun } from '../scripts/lib/harvest-apply.mjs';
 import {
-  caseSource, computePlan, itemsToTranslate, normalizeDescription, renderNotesBlock, renderReview, textSource, validateHarvest,
+  SPIKE_NOTE, caseSource, computePlan, itemsToTranslate, normalizeDescription, renderNotesBlock, renderReview, textSource, validateHarvest,
 } from '../scripts/lib/harvest.mjs';
 import { fetchDescriptions, fetchProjectMap } from '../scripts/lib/linear-fetch.mjs';
 import { fakeLinearStore } from './helpers/fake-linear.mjs';
@@ -37,12 +37,11 @@ const spanish = record => ({
 const AUDITED_BLOCK = [
   '+++ Notas del agente',
   '',
-  '**Casos de aceptación**',
+  '**Hipótesis del spike (no son requisitos)**',
+  '',
+  SPIKE_NOTE,
   '',
   '- **c3.** Caso c3.',
-  '',
-  '**Decisiones**',
-  '',
   '- **d2.** Decisión d2.',
   '- **d3.** Decisión d3.',
   '',
@@ -58,7 +57,7 @@ test('the notes block publishes only the items that hold, and says nothing of wh
 test('a not-built or dropped item is left out of the block, and an item with no audit holds', () => {
   const record = { card: 'CRM-21', cases: [kase('c1'), kase('c2', mark('not-built')), kase('c3', mark('dropped'))], decisions: [dec('Una.')] };
   assert.equal(renderNotesBlock(record, spanish(record)), [
-    '+++ Notas del agente', '', '**Casos de aceptación**', '', '- **c1.** Caso c1.', '', '**Decisiones**', '', '- **d1.** Decisión d1.', '', '+++',
+    '+++ Notas del agente', '', '**Hipótesis del spike (no son requisitos)**', '', SPIKE_NOTE, '', '- **c1.** Caso c1.', '- **d1.** Decisión d1.', '', '+++',
   ].join('\n'));
 });
 

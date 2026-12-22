@@ -270,9 +270,16 @@ test('the pack: answers are binding outcomes, code-settled decisions are hypothe
   ]) says(anchor);
 });
 
+test('a spike-written case is a hypothesis, pack or not, unless the card text, a comment or a pack answer states it', () => {
+  for (const anchor of [
+    'With a spike record or a pack, say these rules', 'Cases are hypotheses, whatever their `source` says', 'quote that line next to the case',
+    'never as a requirement, a spec scenario or a test', '«Casos de aceptación»',
+  ]) says(anchor);
+});
+
 test('Step 11 lists every route before the pack rules, so no route bullet reads as a pack rule', () => {
   const step = skill.slice(skill.indexOf('## Step 11: Route'), skill.indexOf('## Exit codes'));
-  const pack = step.indexOf('With a pack');
+  const pack = step.indexOf('With a spike record or a pack');
   for (const route of ['- `sdd`:', '- `light`:', '- `tdd`:']) {
     assert.ok(step.indexOf(route) > 0 && step.indexOf(route) < pack, `${route} must come before the pack rules`);
   }

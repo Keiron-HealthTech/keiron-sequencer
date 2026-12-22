@@ -329,7 +329,8 @@ export function itemsToTranslate(records, notes, selection = 'all') {
   return out.sort((a, b) => number(a.card) - number(b.card) || compare(a.card, b.card));
 }
 
-const SECTIONS = [['case', 'Casos de aceptación'], ['decision', 'Decisiones'], ['openDecision', 'Decisiones abiertas']];
+export const SPIKE_NOTE = 'Hallazgos e hipótesis del spike, una prueba rápida hecha antes de construir. No son requisitos vinculantes: '
+  + 'lo que pide la tarjeta está en su texto y en las decisiones del equipo. Confirma cada punto con el código actual antes de construirlo.';
 
 // How an open decision stands, said in the card: narrowed by the code, a gate to clear before merging or deploying, and
 // decided by people rather than by the code.
@@ -343,20 +344,28 @@ function openTag(d) {
   return tags.length ? ` (${tags.join(', ')})` : '';
 }
 
-// One section per kind the record holds, in a fixed order; an empty kind gets no heading. Order notes come last, one per
-// other card, from the rejected and removed pairs that carry one.
+// Order notes come last, one per other card, from the rejected and removed pairs that carry one.
 export function renderNotesBlock(record, notesForCard, orders = []) {
-  const items = itemsOf(record);
   const open = Array.isArray(record.openDecisions) ? record.openDecisions : [];
+  const items = itemsOf(record);
+  // An audit marks every item of the record.
+  const built = record.origin === 'existing-pr' || record.audits?.at(-1)?.kind === 'built';
+  const answered = i => i.kind === 'decision' && String(record.decisions[Number(i.id.slice(1)) - 1].ref).startsWith('pack:');
+  const own = kind => items.filter(i => i.kind === kind && !answered(i));
   const lines = [NOTES_HEADER, ''];
-  for (const [kind, heading] of SECTIONS) {
-    const mine = items.filter(i => i.kind === kind);
+  for (const [heading, mine, note] of [
+    ['Decisiones del equipo', items.filter(answered)],
+    ...(built
+      ? [['Lo que hace el PR', own('case')], ['Decisiones del PR', own('decision')]]
+      : [['Hipótesis del spike (no son requisitos)', [...own('case'), ...own('decision')], SPIKE_NOTE]]),
+    ['Decisiones abiertas', own('openDecision')],
+  ]) {
     if (!mine.length) continue;
-    lines.push(`**${heading}**`, '');
+    lines.push(`**${heading}**`, '', ...(note ? [note, ''] : []));
     for (const item of mine) {
       const es = notesForCard?.[item.id]?.es;
       if (!es) throw new Error(`no Spanish text for ${item.kind === 'case' ? 'case' : 'item'} ${item.id}`);
-      const tag = kind === 'openDecision' ? openTag(open[Number(item.id.slice(1)) - 1]) : '';
+      const tag = item.kind === 'openDecision' ? openTag(open[Number(item.id.slice(1)) - 1]) : '';
       lines.push(`- **${item.id}.** ${unlinked(es)}${tag}`);
     }
     lines.push('');

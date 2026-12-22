@@ -42,9 +42,9 @@ test('a started card in notes gets no notes op, and the review lists it as not w
   const r = plan({ notes: 'all' });
   assert.deepEqual(r.refusals, []);
   assert.deepEqual(r.plan.ops.map(op => op.id), ['notes:CRM-21']);
-  assert.deepEqual(r.plan.notWritten, [{ id: 'notes:CRM-20', card: 'CRM-20', started: 'PR #77 open in acme/app', added: 2, removed: 1 }]);
+  assert.deepEqual(r.plan.notWritten, [{ id: 'notes:CRM-20', card: 'CRM-20', started: 'PR #77 open in acme/app', added: 4, removed: 2 }]);
   const md = renderReview(r.plan, { approveCommand: 'apply' });
-  assert.match(md, /## Not written: card started\n\n- notes:CRM-20 \(PR #77 open in acme\/app\): \+2 −1 lines; name it in writeStarted to write it/);
+  assert.match(md, /## Not written: card started\n\n- notes:CRM-20 \(PR #77 open in acme\/app\): \+4 −2 lines; name it in writeStarted to write it/);
 });
 
 test('a started card whose block already matches is not listed', () => {

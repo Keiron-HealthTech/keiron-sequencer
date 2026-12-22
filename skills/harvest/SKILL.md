@@ -3,7 +3,7 @@ name: harvest
 description: >
   Turn what the spikes learned into Linear: curate the blocks relations, new
   cards and agent notes for a project in ~/.keiron-sequencer/<slug>/harvest/harvest.json,
-  translate the acceptance cases into Spanish, compute a hash-bound plan
+  translate the cases into Spanish, compute a hash-bound plan
   against live Linear and present it for review. Writes to Linear only when the
   user gives the apply command with the plan hash.
   Trigger: "sequencer harvest", "harvest the spikes", "write the map to Linear",
@@ -151,7 +151,7 @@ may be in the wrong milestone. Take it to the user like a
   identifier, never as new cards. `team` defaults to the project's only team.
 - `rejected[{from, to, reason, order?}]`: pairs looked at and refused.
 - `hold: "<decision>"` on an entry lists it as held and never writes it.
-- `notes`: `"all"` or a list of card keys whose acceptance cases, decisions
+- `notes`: `"all"` or a list of card keys whose cases, decisions
   and open decisions go into the agent notes block. Linear is the only shared
   surface, so a teammate with no record reads them there. A card the respike
   audited publishes only what holds: an item marked `moved`, `not-built` or
@@ -256,8 +256,13 @@ after, the cards under "Not written: card started" (each with why it counts
 as started and how many lines would change: ask the user whether to name it
 in `writeStarted`, never add it yourself), the unchanged and held counts, and
 the exact apply command. Each notes block starts with `+++ Notas del agente` and holds
-up to three sections, in this order: «Casos de aceptación», «Decisiones» and
-«Decisiones abiertas». An open decision ends with `(abierta, la deciden
+«Decisiones del equipo» (the decisions that record a pack answer), then the
+other cases and decisions, then «Decisiones abiertas». The cases and decisions
+of a spike's record share one section, «Hipótesis del spike (no son
+requisitos)», whatever `source` a case names: it opens by saying that they are
+findings and hypotheses, not binding requirements, for a reader who knows
+nothing of the spike. A record written from the PR, or last audited as a built
+card, puts them under «Lo que hace el PR» and «Decisiones del PR». An open decision ends with `(abierta, la deciden
 personas)` when people own it, `(acotada)` when the code narrowed it, `(antes
 de mergear o desplegar)` when it is a gate, combined as `(acotada, la deciden
 personas)` or `(antes de mergear o desplegar, la deciden personas)`. A block under the old title, `+++ Notas

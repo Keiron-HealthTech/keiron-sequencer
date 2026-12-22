@@ -202,7 +202,10 @@ Show, in this order:
   counts every commit on the files. `staleness.touched` lists the commits on
   the same files outside the card's hunks: show them, they are not stale.
 - The brief highlights: scope note, decisions, open decisions, risk areas,
-  findings, cases, fixups, `brief.otherRepos`, and `brief.recordNote`.
+  findings, cases, fixups, `brief.otherRepos`, and `brief.recordNote`. Show
+  the cases in two groups: the ones the card text, a comment or a pack answer
+  states, each with that line, and the rest as the spike's proposals
+  (Step 11).
 - The decision pack, `brief.pack` (null when none was drafted): its answered
   questions with their outcomes, the questions still open, and `stale` with
   its reason when the card text, the record or the base moved since it was
@@ -446,8 +449,17 @@ workflow, follow it without arguing or blocking.
 - `light`: superpowers:writing-plans, then superpowers:test-driven-development.
 - `tdd`: superpowers:test-driven-development.
 
-With a pack, say these four rules in the hand-off, whatever the route:
+With a spike record or a pack, say these rules in the hand-off, whatever the
+route (the ones on the pack only when there is one):
 
+- Cases are hypotheses, whatever their `source` says and whatever heading the
+  card's agent notes give them (older blocks list them under «Casos de
+  aceptación»). A case is a requirement only when the card text outside the
+  agent notes, a comment or a pack answer states that behavior: quote that
+  line next to the case. Hand over every other case as a question to check,
+  never as a requirement, a spec scenario or a test to write. Build it only
+  when the card's goal or the current code shows it is needed, and say why; a
+  product choice goes to the user; drop the rest.
 - Answers to people-owned decisions are binding requirements, stated as
   outcomes: SDD discovery imports them as requirements and sdd-verify checks
   them. Reopening one needs evidence and the user's OK.
